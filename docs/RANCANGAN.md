@@ -469,8 +469,9 @@ Menghapus kredit berarti melanggar lisensi.
   kamera sintetis, 4 format gambar, 7 filter, overlay + watermark, burst,
   bracketing, timelapse, video, adaptasi perangkat lemah, galeri + audit
   kredit, dan perintah `verify`.
-- CI GitHub Actions: `cargo test --workspace`, build rilis, dan
-  `kamera-pro selftest`.
+- CI GitHub Actions menjalankan `cargo test --workspace`, build rilis,
+  `kamera-pro selftest`, pemeriksaan kredit, dan job `apk-android` yang
+  membangun APK lengkap (3 ABI) lalu memverifikasi tanda tangannya.
 
 ## 14. Rencana tahap lanjut
 

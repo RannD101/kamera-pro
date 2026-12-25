@@ -231,6 +231,9 @@ Selftest memeriksa: integritas kredit, kamera sintetis, 4 format gambar,
 7 filter, overlay + watermark, burst, bracketing, timelapse, video (MP4 atau AVI),
 adaptasi setting ke perangkat lemah, galeri + audit kredit, dan perintah `verify`.
 
+CI GitHub Actions menjalankan seluruh unit test, selftest, pemeriksaan kredit,
+dan membangun APK Android 3 ABI lalu memverifikasi tanda tangannya.
+
 Di Android, tombol **Uji Sintetis** menjalankan pemeriksaan inti yang sama
 (termasuk alur JPEG masuk lalu diproses Rust) tanpa membutuhkan kamera.
 
