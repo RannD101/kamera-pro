@@ -1,0 +1,11 @@
+# Bahasa Indonesia
+mode_auto = "Otomatis"
+mode_manual = "Manual"
+mode_video = "Video"
+mode_night = "Malam"
+mode_portrait = "Potret"
+mode_timelapse = "Timelapse"
+mode_slow_motion = "Gerak Lambat"
+shutter = "Rana"
+focus = "Fokus"
+white_balance = "White Balance"

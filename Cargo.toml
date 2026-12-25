@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/camera-hal",
+    "crates/camera-core",
+    "crates/render",
+    "crates/pipeline",
+    "crates/encoder",
+    "crates/gallery",
+    "crates/ui",
+    "platforms/android",
+]
+
+# Profil rilis: binary sekecil & secepat mungkin.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Rann (https://github.com/RannD101)"]
+version = "0.1.0"
