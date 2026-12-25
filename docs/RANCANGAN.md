@@ -2,8 +2,11 @@
 
 Dokumen ini menjelaskan rancangan teknis aplikasi **Kamera Pro**:
 aplikasi kamera profesional yang ringan, ditulis dalam Rust, dan
-**berguna di semua perangkat**, dari HP, webcam laptop, kamera USB,
-sampai server tanpa kamera sekaligus.
+**dibuat khusus untuk Android** dengan prinsip **berguna di semua perangkat
+Android**: HP kelas bawah sampai flagship, kamera belakang maupun depan,
+emulator, bahkan perangkat tanpa kamera sekaligus (lewat kamera sintetis).
+Inti Rust yang sama juga tersedia sebagai CLI `kamera-pro` untuk pengujian
+di desktop/server.
 
 Repositori: https://github.com/RannD101/kamera-pro
 Lisensi: Apache-2.0 (lihat `LICENSE` dan `NOTICE`).
@@ -11,10 +14,10 @@ Kredit wajib: **"Kamera Pro - dibuat oleh Rann (github.com/RannD101)"**.
 
 ## 1. Tujuan dan prinsip
 
-1. **Kompatibel untuk semua perangkat.**
+1. **Kompatibel untuk semua perangkat Android.**
    Setiap fitur harus tetap berguna walau hardware tidak mendukungnya.
-   Kontrol yang tidak didukung perangkat disembunyikan atau dinonaktifkan,
-   bukan menyebabkan error.
+   Kontrol yang tidak didukung perangkat (misalnya ISO/shutter manual di
+   perangkat LEGACY) disembunyikan atau dinonaktifkan, bukan menyebabkan error.
 2. **Ringan.**
    Bahasa Rust, pemrosesan gambar CPU-only (tanpa GPU, tanpa wgpu),
    font bitmap 5x7 tertanam, video punya fallback MJPEG AVI murni Rust
@@ -69,7 +72,7 @@ Peran tiap crate:
 | `gallery` | penamaan file, deteksi media, daftar media, ukuran file, `ExifInfo` | tidak ada (std) |
 | `ui` | `VisibleControls`: kontrol yang tampil sesuai `Capabilities` perangkat | crate workspace |
 | `kamera-pro` | CLI binary: parsing argumen, semua perintah, selftest | crate workspace |
-| `platforms/android` | kerangka Camera2 via JNI/NDK (tahap lanjut) | tidak ada (std) |
+| `platforms/android` | aplikasi Android: Kotlin Camera2 + jembatan JNI `NativeBridge` + `build-apk.sh` | `jni` |
 
 ## 3. HAL kamera (`camera-hal`)
 
@@ -144,8 +147,10 @@ pub struct Frame {
   `supported_camera_controls()`: Gain -> ISO, Exposure -> shutter,
   WhiteBalance -> WB, Focus -> fokus. Kontrol manual hanya dilaporkan
   didukung bila driver benar-benar menyediakannya.
-- **`AndroidCamera`** (`platforms/android`): kontrak HAL lengkap dengan
-  placeholder + `about_text()`; implementasi Camera2 menyusul.
+- **`AndroidCamera`** (`platforms/android`): kontrak HAL placeholder +
+  `about_text()`; kamera Android nyata dikendalikan Camera2 di Kotlin
+  (lihat bagian 10) dan JPEG hasilnya diproses oleh crate `kamera-android`
+  lewat JNI (`process_capture`, `selftest`, `gallery_text`, `verify_file`).
 
 ### Pemilihan kamera di CLI
 
@@ -231,8 +236,9 @@ Semua pemrosesan gambar berjalan di CPU, tanpa GPU:
 
 `ImageFormat`: `Jpeg`, `Png`, `Ppm`, `Bmp` dengan `name()`, `extension()`,
 `mime()`, `parse()`.
-Encode memakai crate `image` (fitur `jpeg`, `png`, `bmp`), PPM ditulis manual.
-Kualitas JPEG/PNG 1..100.
+Encode memakai crate `image` (fitur `jpeg`, `png`, `bmp`, `pnm`), PPM ditulis manual.
+Kualitas JPEG/PNG 1..100. `decode_image(bytes)` mendekode JPEG/PNG/BMP/PNM menjadi
+`Frame` RGBA8 (dipakai jembatan Android untuk menerima JPEG dari Camera2).
 
 ### Metadata kredit
 
@@ -347,7 +353,50 @@ Kode keluar: `0` sukses, `1` error biasa, `2` pelanggaran kredit.
 
 Setiap output teks diakhiri kredit pembuat sebagai baris terakhir.
 
-## 10. Kredit wajib dengan enkripsi
+## 10. Aplikasi Android (`platforms/android`)
+
+Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
+
+1. **Kotlin (UI + Camera2)**: `MainActivity.kt`, `GridOverlayView.kt`, `NativeBridge.kt`.
+   - Izin `CAMERA` diminta saat aplikasi dibuka. Bila ditolak, kamera tidak dibuka
+     tetapi tombol Uji Sintetis, Galeri, dan Kredit tetap berfungsi.
+   - Kamera dibuka lewat `CameraManager.openCamera`, preview `SurfaceView` +
+     `SurfaceHolder`, capture `ImageReader` JPEG. `CameraCharacteristics` dibaca untuk
+     `SENSOR_INFO_SENSITIVITY_RANGE`, `SENSOR_INFO_EXPOSURE_TIME_RANGE`,
+     `CONTROL_AE_AVAILABLE_MODES`, `INFO_SUPPORTED_HARDWARE_LEVEL`,
+     `FLASH_INFO_AVAILABLE`, `SCALER_STREAM_CONFIGURATION_MAP`,
+     `LENS_INFO_AVAILABLE_FOCAL_LENGTHS`, `SENSOR_ORIENTATION`, dan `LENS_FACING`.
+   - Ukuran capture dipilih paling besar sampai 8 MP dari daftar JPEG perangkat
+     (aman memori untuk perangkat kelas bawah). Ukuran preview dicari yang rasio
+     aspeknya paling dekat dengan layar, maksimal 1920 px.
+   - Kontrol manual hanya diaktifkan bila perangkat mendukung: `CONTROL_AE_MODE_OFF`
+     tersedia, punya rentang ISO dan exposure, dan hardware level bukan LEGACY.
+     Nilai ISO diambil dari daftar 100..3200 lalu dijepit ke rentang perangkat;
+     shutter dihitung logaritmik dari rentang exposure perangkat.
+   - Flash otomatis hanya ditampilkan bila `FLASH_INFO_AVAILABLE` true.
+   - Tombol ganti lensa hanya berpindah bila lensa tujuan ada.
+   - Grid preview (thirds, golden, square) digambar `GridOverlayView` di atas preview.
+2. **Rust (`kamera-android`)**: `platforms/android/src/lib.rs`, dikompilasi menjadi
+   `libkamera_android.so` untuk `arm64-v8a`, `armeabi-v7a`, dan `x86_64`.
+   - `Java_com_rannd_kamerapro_NativeBridge_nativeVersion/About/Credit`: teks versi,
+     info aplikasi, kredit terenkripsi + verifikasi SHA-256.
+   - `..._nativeProcessCapture(data, outDir, format, quality, filter, grid, overlay, watermark)`:
+     decode JPEG Camera2 (`encoder::decode_image`), terapkan filter/grid/watermark,
+     encode ulang dengan metadata kredit, simpan ke `outDir` dengan nama unik.
+     Mengembalikan `OK|<path>|<lebar>x<tinggi>|<byte>|<status kredit>` atau `ERR|<pesan>`.
+   - `..._nativeSelftest(outDir)`: menjalankan `selftest` inti (4 format gambar,
+     7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust) dan
+     mengembalikan laporan lulus/gagal.
+   - `..._nativeGallery(outDir)` dan `..._nativeVerifyFile(path)`: daftar galeri +
+     status kredit, verifikasi kredit satu file.
+   - File hasil disimpan di `getExternalFilesDir(PICTURES)/KameraPro`, lalu disalin ke
+     `Pictures/KameraPro` lewat MediaStore (Android 10+) atau MediaScanner (Android 7-9).
+
+Konfigurasi build: AGP 8.7.3, Kotlin 2.0.21, compileSdk/targetSdk 35, minSdk 24,
+tanpa dependensi AndroidX (hanya platform API), `build-apk.sh` mengotomatiskan
+`cargo ndk` + Gradle + `apksigner verify`.
+
+## 11. Kredit wajib dengan enkripsi
 
 Implementasi: `crates/camera-core/src/credit.rs`.
 
@@ -387,12 +436,14 @@ bukti kepengarangan: lisensi Apache-2.0 mewajibkan atribusi (pasal 4d),
 dan riwayat commit di repositori resmi membuktikan kepengarangan.
 Menghapus kredit berarti melanggar lisensi.
 
-## 11. Kompatibilitas dan fallback
+## 12. Kompatibilitas dan fallback
 
 | Situasi | Yang terjadi |
 |---|---|
-| Tidak ada kamera fisik | `TestPatternCamera` otomatis, semua fitur tetap jalan |
-| Kamera fisik tidak punya kontrol manual | kontrol disembunyikan/dijepit, capture tetap jalan |
+| Tidak ada kamera fisik (Android/CLI) | `TestPatternCamera` otomatis / tombol Uji Sintetis, semua fitur tetap jalan |
+| Izin kamera Android ditolak | kamera tidak dibuka, Uji Sintetis, Galeri, dan Kredit tetap jalan |
+| Android hardware level LEGACY / tanpa AE manual | kontrol ISO/shutter manual dinonaktifkan |
+| Kamera fisik tidak punya kontrol manual (CLI) | kontrol disembunyikan/dijepit, capture tetap jalan |
 | Perangkat tanpa RAW | format RAW/RAW+JPEG jatuh ke JPEG |
 | Perangkat tanpa GPU | semua render di CPU |
 | `ffmpeg` tidak ada | video memakai MJPEG AVI murni Rust |
@@ -401,15 +452,19 @@ Menghapus kredit berarti melanggar lisensi.
 | OS tanpa backend kamera | `camera-native::is_supported()` = false, pakai sintetis |
 | Driver tidak mendukung kontrol tertentu | `ApplyReport::warnings`, bukan error |
 
-## 12. Pengujian
+## 13. Pengujian
 
-- `cargo test --workspace`: 92 unit test di semua crate.
+- `cargo test --workspace`: 97 unit test di semua crate.
   Menguji HAL, mode/setting/preset, adaptasi kapabilitas, render (filter,
-  grid, zebra, peaking, histogram, teks, watermark, resize), encode gambar
+  grid, zebra, peaking, histogram, teks, watermark, resize), encode/decode gambar
   dan video (termasuk metadata kredit), pipeline (foto, burst, timelapse,
   bracketing, video, timestamp unik), galeri, UI, backend native
-  (`enumerate` tidak pernah panic), placeholder Android, dan CLI
-  (parser argumen, semua perintah, selftest).
+  (`enumerate` tidak pernah panic), jembatan JNI Android (pemrosesan JPEG,
+  selftest, galeri, verifikasi kredit), dan CLI (parser argumen, semua perintah,
+  selftest).
+- APK Android: dibangun lewat `platforms/android/build-apk.sh` (cargo-ndk 3 ABI
+  + Gradle `assembleRelease`), lalu diverifikasi `apksigner verify` dan
+  `aapt dump badging`.
 - `kamera-pro selftest`: 22 cek end-to-end tanpa hardware: kredit,
   kamera sintetis, 4 format gambar, 7 filter, overlay + watermark, burst,
   bracketing, timelapse, video, adaptasi perangkat lemah, galeri + audit
@@ -417,13 +472,16 @@ Menghapus kredit berarti melanggar lisensi.
 - CI GitHub Actions: `cargo test --workspace`, build rilis, dan
   `kamera-pro selftest`.
 
-## 13. Rencana tahap lanjut
+## 14. Rencana tahap lanjut
 
-1. GUI desktop/mobile dengan Slint (belum masuk manifest; pakai `pipeline`
-   dan `render` yang sama).
-2. Implementasi `platforms/android` dengan Camera2 via JNI/NDK
-   (izin kamera, `CameraCharacteristics` -> `Capabilities`).
-3. EXIF lengkap (ISO, shutter, focal, aperture, model perangkat) di `gallery`.
-4. RAW DNG asli dan profil warna Log pada `encoder`.
-5. Audio untuk video (audio gain sudah ada di `VideoConfig`), meter level.
-6. Terjemahan ID/EN (`assets/i18n`).
+1. Uji instrumentasi di emulator/perangkat Android nyata (saat ini APK
+   diverifikasi lewat build Gradle, `apksigner verify`, dan uji unit Rust
+   di host karena lingkungan build tidak punya GPU/KVM untuk emulator).
+2. Kontrol white balance dan fokus manual di layar Android (di inti Rust
+   sudah ada; UI Android saat ini ISO, shutter, flash).
+3. Zoom, tap-to-focus, dan pemilih resolusi di layar Android.
+4. Gallery bawaan aplikasi dengan thumbnail dan hapus file.
+5. EXIF lengkap (ISO, shutter, focal, aperture, model perangkat) di `gallery`.
+6. RAW DNG asli dan profil warna Log pada `encoder`.
+7. Audio untuk video (audio gain sudah ada di `VideoConfig`), meter level.
+8. Terjemahan ID/EN (`assets/i18n`).

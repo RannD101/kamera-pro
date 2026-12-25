@@ -117,6 +117,24 @@ impl ImageFormat {
     }
 }
 
+/// Decode bytes gambar (JPEG/PNG/BMP/PPM) menjadi [`Frame`] RGBA8.
+///
+/// Dipakai platform Android untuk menerima JPEG hasil Camera2 lalu
+/// memprosesnya lewat pipeline yang sama dengan kamera lain.
+pub fn decode_image(bytes: &[u8]) -> Result<Frame> {
+    if bytes.is_empty() {
+        return Err(CameraError::OutOfRange("data gambar"));
+    }
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| CameraError::Platform(format!("gagal membaca gambar: {e}")))?;
+    let rgba = img.to_rgba8();
+    let (w, h) = (rgba.width(), rgba.height());
+    if w == 0 || h == 0 {
+        return Err(CameraError::OutOfRange("ukuran gambar"));
+    }
+    Ok(Frame::new(w, h, rgba.into_raw()))
+}
+
 /// Encode satu frame ke bytes gambar (tanpa metadata kredit).
 pub fn encode_image(frame: &Frame, format: ImageFormat, quality: u8) -> Result<Vec<u8>> {
     if !frame.is_valid() {
@@ -1147,5 +1165,19 @@ mod tests {
         assert_eq!(VideoEngine::parse("avi"), Some(VideoEngine::Avi));
         assert_eq!(VideoEngine::parse("auto"), Some(VideoEngine::Auto));
         assert_eq!(VideoEngine::parse("ngawur"), None);
+    }
+
+    #[test]
+    fn decode_image_roundtrip_all_formats() {
+        let frame = test_frame(32, 24, 7);
+        for format in ImageFormat::all() {
+            let bytes = encode_image(&frame, *format, 90).unwrap();
+            let back = decode_image(&bytes).unwrap();
+            assert_eq!(back.width, 32, "format {}", format.name());
+            assert_eq!(back.height, 24, "format {}", format.name());
+            assert_eq!(back.pixels.len(), 32 * 24 * 4);
+        }
+        assert!(decode_image(&[]).is_err());
+        assert!(decode_image(b"bukan gambar").is_err());
     }
 }

@@ -477,7 +477,8 @@ KREDIT PEMBUAT (wajib, terenkripsi)
   Lisensi       : Apache-2.0 (lihat LICENSE dan NOTICE)
 
 KAMERA
-  Fisik         : Linux V4L2, macOS/iOS AVFoundation, Windows Media Foundation (via nokhwa)
+  Android        : Camera2 (Kotlin) + inti Rust via JNI (APK)
+  Fisik CLI      : Linux V4L2, macOS/iOS AVFoundation, Windows Media Foundation (via nokhwa)
   Sintetis     : TestPatternCamera (semua fitur tetap jalan tanpa hardware)
   Video         : {} (Mesin encoder: ffmpeg bila ada, kalau tidak MJPEG AVI murni Rust)
 

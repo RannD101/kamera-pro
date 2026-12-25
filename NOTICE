@@ -15,3 +15,4 @@ and its integrity is verified at runtime with SHA-256. Removing or altering the
 author credit is a violation of the license.
 
 Source repository: https://github.com/RannD101/kamera-pro
+Android app: platforms/android (Camera2 in Kotlin + Rust core via JNI)

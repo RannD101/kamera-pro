@@ -1,3 +1,13 @@
 /target
 **/*.rs.bk
 .DS_Store
+
+# Android (Gradle & hasil build)
+/platforms/android/.gradle
+/platforms/android/.kotlin
+/platforms/android/build
+/platforms/android/app/build
+/platforms/android/local.properties
+/platforms/android/keystore.properties
+/platforms/android/app/src/main/jniLibs
+/platforms/android/dist

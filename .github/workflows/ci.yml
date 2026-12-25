@@ -42,3 +42,68 @@ jobs:
         run: |
           ./target/release/kamera-pro capture --dir "$RUNNER_TEMP/kamera-pro-ci" --synthetic --width 160 --height 120
           ./target/release/kamera-pro verify "$(ls "$RUNNER_TEMP/kamera-pro-ci"/*.jpg | head -1)"
+
+  apk-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Pasang Android SDK 35 + NDK 27.2.12479018
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          yes | sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools" \
+            "ndk;27.2.12479018" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo + cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-android-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Pasang cargo-ndk
+        run: |
+          if ! command -v cargo-ndk > /dev/null; then
+            cargo install cargo-ndk --locked
+          fi
+
+      - name: Build APK Android (Rust 3 ABI + Gradle)
+        run: |
+          export ANDROID_HOME="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export GRADLE="$(command -v gradle)"
+          bash platforms/android/build-apk.sh
+
+      - name: Cek isi APK
+        run: |
+          APK=$(ls platforms/android/dist/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "package:|sdkVersion|targetSdkVersion|native-code"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK"
+
+      - name: Unggah APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamera-pro-apk
+          path: platforms/android/dist/*.apk

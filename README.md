@@ -1,8 +1,14 @@
-# Kamera Pro
+# Kamera Pro (Android)
 
-Aplikasi kamera profesional ringan yang **berjalan dan berguna di semua perangkat**:
-kamera HP, webcam laptop, kamera USB, sampai server tanpa kamera sekalipun.
-Ditulis murni dalam **Rust** (CPU-only, tanpa GPU, tanpa dependensi UI berat).
+Aplikasi kamera profesional ringan yang **dibuat khusus untuk Android** dan
+**berguna di semua perangkat Android**: kamera utama maupun kamera depan,
+HP kelas bawah sampai flagship, bahkan emulator atau perangkat tanpa kamera
+sekalipun (lewat kamera sintetis `TestPatternCamera`).
+
+Kamera dan izin ditangani Kotlin lewat **Camera2**, sedangkan seluruh
+pengolahan gambar (filter, grid, watermark, encode, metadata kredit) dijalankan
+oleh **inti Rust** lewat JNI. Inti Rust yang sama juga bisa dipakai sebagai CLI
+`kamera-pro` di desktop/server untuk pengujian dan otomatisasi.
 
 > **Kamera Pro - dibuat oleh Rann ([github.com/RannD101](https://github.com/RannD101)).**
 > Kredit ini wajib dipertahankan di semua redistribusi dan fork.
@@ -10,24 +16,47 @@ Ditulis murni dalam **Rust** (CPU-only, tanpa GPU, tanpa dependensi UI berat).
 
 Dokumen rancangan lengkap: [`docs/RANCANGAN.md`](docs/RANCANGAN.md).
 
-## Fitur
+## Fitur aplikasi Android
 
-- **Mode pengambilan**: auto, manual, night, portrait, video, slow motion, timelapse.
-- **Kontrol pro**: ISO, shutter, white balance (Kelvin), fokus, exposure compensation (EV).
-  Kontrol yang tidak didukung perangkat otomatis dijepit atau disembunyikan, tidak bikin crash.
-- **Overlay kamera**: grid komposisi (rule of thirds, golden ratio, persegi),
-  zebra highlight, focus peaking, histogram.
-- **Filter warna**: mono, sepia, vivid, cool, warm, negative.
-- **Capture lengkap**: foto tunggal, burst, timelapse/intervalometer,
-  exposure bracketing (HDR), video.
-- **Format output**: JPEG, PNG, BMP, PPM. Video MP4/H.264 lewat `ffmpeg` bila tersedia,
-  atau fallback **MJPEG AVI murni Rust** bila `ffmpeg` tidak ada.
-- **Galeri & audit**: daftar file hasil, ukuran file, dan cek metadata kredit tiap file.
-- **Kamera fisik lintas platform** lewat `nokhwa`: Linux V4L2, macOS/iOS AVFoundation,
-  Windows Media Foundation.
-- **Sumber sintetis `TestPatternCamera`**: semua fitur pro tetap bisa dipakai,
-  diuji, dan didemokan di perangkat mana pun, termasuk mesin tanpa `/dev/video*`.
-- **Kredit wajib terenkripsi** yang ditanam di binary dan di setiap file foto/video.
+- **Preview kamera langsung** via Camera2 (`SurfaceView`) + garis bantu
+  komposisi (rule of thirds, golden ratio, persegi).
+- **Ambil foto** dengan `ImageReader` JPEG, lalu diproses inti Rust:
+  filter, grid, watermark, encode ulang JPEG + metadata kredit wajib.
+- **Kontrol manual ISO & shutter** bila perangkat mendukung (dibaca dari
+  `CameraCharacteristics`): `SENSOR_INFO_SENSITIVITY_RANGE`,
+  `SENSOR_INFO_EXPOSURE_TIME_RANGE`, `CONTROL_AE_AVAILABLE_MODES`,
+  `INFO_SUPPORTED_HARDWARE_LEVEL`. Di perangkat LEGACY atau tanpa dukungan,
+  kontrol manual otomatis dinonaktifkan dan disembunyikan.
+- **Flash otomatis** bila perangkat punya flash (`FLASH_INFO_AVAILABLE`).
+- **Ganti lensa depan/belakang** (hanya bila lensa tersebut ada).
+- **Filter warna**: none, mono, sepia, vivid, cool, warm, negative.
+- **Grid saat capture**: off, thirds, golden, square.
+- **Watermark kredit** opsional yang dibakar ke foto.
+- **Resolusi capture aman**: dipilih terbesar sampai 8 MP dari daftar
+  ukuran JPEG perangkat, supaya hemat memori di HP kelas bawah.
+- **Simpan ke Pictures/KameraPro** lewat MediaStore (Android 10+) atau
+  MediaScanner (Android 7 sampai 9), lalu tampil di Galeri Android.
+- **Uji Sintetis**: menjalankan semua fitur inti tanpa kamera (4 format gambar,
+  7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust) dan
+  melaporkan hasil lulus/gagal per item.
+- **Galeri**: daftar file hasil, ukuran, dan status kredit tiap file.
+- **Kredit & Tentang**: menampilkan kredit terenkripsi dan status verifikasi SHA-256.
+- **Kredit wajib terenkripsi** ditanam di binary dan di setiap file foto/video.
+
+## Fitur inti Rust (CLI `kamera-pro`)
+
+Inti yang sama juga tersedia sebagai CLI untuk pengujian tanpa HP:
+
+- Mode pengambilan: auto, manual, night, portrait, video, slow motion, timelapse.
+- Kontrol pro: ISO, shutter, white balance (Kelvin), fokus, exposure compensation (EV),
+  dengan adaptasi otomatis ke `Capabilities` perangkat.
+- Overlay: grid, zebra highlight, focus peaking, histogram.
+- Capture lengkap: foto tunggal, burst, timelapse/intervalometer, exposure
+  bracketing (HDR), video.
+- Format output: JPEG, PNG, BMP, PPM. Video MP4/H.264 lewat `ffmpeg` bila tersedia,
+  atau fallback **MJPEG AVI murni Rust** bila tidak ada.
+- Galeri & audit: daftar file hasil, ukuran file, cek metadata kredit tiap file.
+- Selftest 22 cek end-to-end tanpa hardware.
 
 ## Struktur repositori
 
@@ -36,22 +65,67 @@ kamera-pro/
 ├── crates/
 │   ├── camera-hal/      # trait CameraDevice, Capabilities, Frame, TestPatternCamera, MockCamera
 │   ├── camera-core/     # mode, setting, adaptasi kemampuan, preset, kredit terenkripsi
-│   ├── camera-native/   # backend kamera fisik lintas platform di atas nokhwa
+│   ├── camera-native/   # backend kamera fisik desktop lintas platform di atas nokhwa
 │   ├── render/          # pemrosesan gambar CPU: filter, grid, zebra, peaking, histogram, watermark
-│   ├── encoder/         # encode JPEG/PNG/BMP/PPM, video ffmpeg/MJPEG AVI, metadata kredit
-│   ├── pipeline/        # capture foto, burst, timelapse, bracketing, video
+│   ├── encoder/         # encode/decode JPEG/PNG/BMP/PPM, video ffmpeg/MJPEG AVI, metadata kredit
+│   ├── pipeline/        # capture foto, burst, timelapse, bracketing, video, timestamp unik
 │   ├── gallery/         # penamaan file, daftar media, ukuran file, EXIF
 │   ├── ui/              # kontrol tampil sesuai Capabilities perangkat
 │   └── kamera-pro/      # aplikasi CLI: perintah, parsing argumen, selftest
 ├── platforms/
-│   └── android/         # kerangka Camera2 via JNI/NDK (tahap lanjut)
+│   └── android/         # aplikasi Android: Kotlin Camera2 + JNI ke inti Rust
+│       ├── app/         # AndroidManifest, MainActivity.kt, NativeBridge.kt, layout, ikon
+│       ├── build-apk.sh # build Rust 3 ABI + APK sekaligus
+│       └── Cargo.toml   # crate kamera-android (cdylib libkamera_android.so)
 ├── docs/RANCANGAN.md    # rancangan teknis
 ├── assets/i18n/         # terjemahan ID/EN
 ├── NOTICE                 # atribusi wajib (Apache-2.0 pasal 4d)
 └── LICENSE                # Apache License 2.0
 ```
 
-## Cara build & jalankan
+## Cara build APK Android
+
+Prasyarat:
+
+- Rust stable + target Android:
+  `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`
+- `cargo install cargo-ndk --locked`
+- Android SDK (platform 35, build-tools 35.0.0) dan NDK `27.2.12479018`
+- JDK 17 dan Gradle 8.x (diuji Gradle 8.11.1, Android Gradle Plugin 8.7.3,
+  Kotlin 2.0.21)
+
+```bash
+# 1. Setel lokasi SDK/NDK (atau isi platforms/android/local.properties)
+export ANDROID_HOME=/opt/android-sdk
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+
+# 2. Build inti Rust untuk Android + APK
+platforms/android/build-apk.sh
+# hasil: platforms/android/dist/kamera-pro-0.1.0.apk
+```
+
+Skrip build melakukan:
+
+1. `cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o platforms/android/app/src/main/jniLibs`
+   lalu `build --release -p kamera-android` (menghasilkan `libkamera_android.so` per ABI).
+2. Gradle `assembleRelease` bila `platforms/android/keystore.properties` ada,
+   atau `assembleDebug` bila tidak ada.
+3. Menyalin APK ke `platforms/android/dist/` dan memverifikasi tanda tangan dengan `apksigner`.
+
+Untuk rilis bertanda tangan sendiri, buat `platforms/android/keystore.properties`
+(tidak ikut ke repo):
+
+```properties
+storeFile=/path/keystore.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+ABI yang dibundel: `arm64-v8a`, `armeabi-v7a`, `x86_64`. Minimal Android 7.0
+(API 24), target SDK 35.
+
+## Cara build & jalankan CLI
 
 Butuh Rust stable (`rustup`), dan di Linux butuh `libclang-dev` untuk build `nokhwa`:
 
@@ -125,10 +199,12 @@ Folder output default `./kamera-output` (bisa diubah dengan `--dir` atau env `KA
 
 | Perangkat | Backend | Status |
 |---|---|---|
-| Linux (webcam USB, kamera laptop) | V4L2 lewat `nokhwa` | Tersedia di build ini |
-| macOS / iOS | AVFoundation lewat `nokhwa` | Tersedia di build ini |
-| Windows | Media Foundation lewat `nokhwa` | Tersedia di build ini |
-| Android | Camera2 via JNI/NDK | Kerangka di `platforms/android` (tahap lanjut) |
+| Android 7.0+ (API 24+), arm64-v8a / armeabi-v7a / x86_64 | Camera2 (Kotlin) + inti Rust via JNI | Tersedia (APK) |
+| Android tanpa kamera / izin kamera ditolak | Camera2 gagal halus + `TestPatternCamera` (Uji Sintetis) | Tersedia |
+| Android dengan kontrol manual terbatas (LEGACY/LIMITED) | ISO/shutter manual dinonaktifkan otomatis, capture tetap jalan | Tersedia |
+| Linux (webcam USB, kamera laptop) | V4L2 lewat `nokhwa` (CLI) | Tersedia |
+| macOS / iOS | AVFoundation lewat `nokhwa` (CLI) | Tersedia |
+| Windows | Media Foundation lewat `nokhwa` (CLI) | Tersedia |
 | Tanpa kamera / server / CI | `TestPatternCamera` | Selalu tersedia |
 
 Prinsipnya: setiap platform mengimplementasikan trait `CameraDevice` yang sama
@@ -143,9 +219,9 @@ sehingga semua fitur tetap berguna.
 cargo test --workspace
 ```
 
-Semua logika inti (HAL, mode, setting, adaptasi kapabilitas, render, encode,
-metadata kredit, pipeline, galeri, UI, CLI) diuji unit tanpa hardware.
-Selftest end-to-end:
+Semua logika inti (HAL, mode, setting, adaptasi kapabilitas, render, encode/decode,
+metadata kredit, pipeline, galeri, UI, CLI, jembatan Android) diuji unit tanpa hardware.
+Selftest end-to-end CLI:
 
 ```bash
 cargo run -p kamera-pro -- selftest
@@ -155,10 +231,16 @@ Selftest memeriksa: integritas kredit, kamera sintetis, 4 format gambar,
 7 filter, overlay + watermark, burst, bracketing, timelapse, video (MP4 atau AVI),
 adaptasi setting ke perangkat lemah, galeri + audit kredit, dan perintah `verify`.
 
+Di Android, tombol **Uji Sintetis** menjalankan pemeriksaan inti yang sama
+(termasuk alur JPEG masuk lalu diproses Rust) tanpa membutuhkan kamera.
+
 ## Rancangan singkat
 
 - `Frame` selalu RGBA8; semua transformasi gambar di CPU tanpa GPU.
-- Satu jepretan: `apply_settings` (yang tidak didukung jadi peringatan, bukan error)
+- Di Android: Kotlin Camera2 mengambil JPEG, lalu `NativeBridge.nativeProcessCapture`
+  memanggil Rust: decode JPEG, filter, grid/overlay, watermark, encode ulang,
+  tanam metadata kredit, simpan ke folder aplikasi lalu disalin ke MediaStore.
+- Satu jepretan di CLI: `apply_settings` (yang tidak didukung jadi peringatan, bukan error)
   lalu `capture_frame` lalu filter/overlay/watermark lalu encode + tanam metadata kredit.
 - Video: `encoder::resolve_engine` memilih `ffmpeg` (MP4/H.264) bila ada,
   atau penulis MJPEG AVI murni Rust. Setiap file video membawa metadata kredit.
