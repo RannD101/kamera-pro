@@ -12,7 +12,7 @@ object NativeBridge {
         System.loadLibrary("kamera_android")
     }
 
-    /** Versi aplikasi, misalnya "Kamera Pro v0.1.0". */
+    /** Versi aplikasi, misalnya "Kamera Pro v0.2.0". */
     external fun nativeVersion(): String
 
     /** Info aplikasi + status kredit pembuat terenkripsi. */
@@ -22,9 +22,12 @@ object NativeBridge {
     external fun nativeCredit(): String
 
     /**
-     * Proses JPEG hasil Camera2: decode, filter, grid, watermark, lalu
-     * encode ulang dengan metadata kredit wajib.
+     * Proses JPEG hasil Camera2: decode, putar sesuai orientasi, potong ke
+     * rasio aspek, filter, grid, watermark, lalu encode ulang dengan metadata
+     * kredit wajib.
      *
+     * `aspect` berisi "W:H" (mis. "3:4") atau "off".
+     * `rotation` adalah derajat putar searah jarum jam (0, 90, 180, 270).
      * Hasil: "OK|<path>|<lebar>x<tinggi>|<byte>|<status kredit>" atau "ERR|<pesan>".
      */
     external fun nativeProcessCapture(
@@ -36,7 +39,15 @@ object NativeBridge {
         grid: String,
         overlay: Boolean,
         watermark: Boolean,
+        aspect: String,
+        rotation: Int,
     ): String
+
+    /**
+     * Tambahkan metadata kredit ke file video MP4 hasil perekaman.
+     * Hasil: "OK|<byte metadata>" atau "ERR|<pesan>".
+     */
+    external fun nativeStampVideo(path: String): String
 
     /** Uji semua fitur inti tanpa hardware kamera (kamera sintetis). */
     external fun nativeSelftest(outDir: String): String

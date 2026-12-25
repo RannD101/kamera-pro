@@ -18,29 +18,54 @@ Dokumen rancangan lengkap: [`docs/RANCANGAN.md`](docs/RANCANGAN.md).
 
 ## Fitur aplikasi Android
 
-- **Preview kamera langsung** via Camera2 (`SurfaceView`) + garis bantu
-  komposisi (rule of thirds, golden ratio, persegi).
-- **Ambil foto** dengan `ImageReader` JPEG, lalu diproses inti Rust:
-  filter, grid, watermark, encode ulang JPEG + metadata kredit wajib.
-- **Kontrol manual ISO & shutter** bila perangkat mendukung (dibaca dari
-  `CameraCharacteristics`): `SENSOR_INFO_SENSITIVITY_RANGE`,
+- **UI kamera lengkap** dengan tema gelap: preview penuh, bingkai sudut area foto,
+  dan mask gelap di luar rasio yang dipilih sehingga terlihat persis bagian yang
+  akan tersimpan.
+- **Rasio ukuran (aspect ratio)**: `3:4`, `1:1`, `16:9`, `4:3`, `9:16`, dan
+  `Penuh`. Preview menjaga rasio preview kamera (tidak teregang), dan hasil
+  akhir diputar sesuai orientasi sensor lalu dipotong ke rasio yang dipilih
+  oleh inti Rust (`render::rotate` + `render::crop_aspect`).
+- **Mode Foto dan Video**:
+  - Foto: `ImageReader` JPEG, lalu diproses inti Rust (rotasi, potong rasio,
+    filter, watermark opsional, encode ulang JPEG + metadata kredit wajib).
+  - Video: `MediaRecorder` MPEG-4 (H.264, AAC bila izin mikrofon diberikan)
+    dengan `TEMPLATE_RECORD`; setelah selesai, metadata kredit ditambahkan
+    ke file MP4 sebagai kotak `KMPR` lewat inti Rust.
+- **Timer** 3 detik atau 10 detik dengan hitung mundur besar di layar.
+- **Flash**: Off, Auto (untuk foto), dan Torch (lampu nyala saat preview).
+- **Tap to focus**: ketuk layar untuk cincin fokus dan pemicu autofocus.
+- **Zoom digital**: cubit (pinch) di preview atau slider zoom di panel PRO,
+  dibatasi `SCALER_AVAILABLE_MAX_DIGITAL_ZOOM` (maksimal 8x).
+- **Grid bantu**: off, sepertiga (rule of thirds), golden ratio, kotak.
+  Grid hanya tampilan preview, tidak dibakar ke foto.
+- **Filter warna**: Normal, Mono, Sepia, Vivid, Cool, Warm, Negative,
+  dipilih lewat chip yang bisa digeser.
+- **Panel PRO** (tombol PRO di baris chip): exposure compensation (EV),
+  ISO & shutter manual, white balance, dan zoom digital.
+- **Kontrol manual ISO & shutter** hanya muncul dan aktif bila perangkat
+  mendukung (dibaca dari `CameraCharacteristics`): `SENSOR_INFO_SENSITIVITY_RANGE`,
   `SENSOR_INFO_EXPOSURE_TIME_RANGE`, `CONTROL_AE_AVAILABLE_MODES`,
   `INFO_SUPPORTED_HARDWARE_LEVEL`. Di perangkat LEGACY atau tanpa dukungan,
-  kontrol manual otomatis dinonaktifkan dan disembunyikan.
-- **Flash otomatis** bila perangkat punya flash (`FLASH_INFO_AVAILABLE`).
-- **Ganti lensa depan/belakang** (hanya bila lensa tersebut ada).
-- **Filter warna**: none, mono, sepia, vivid, cool, warm, negative.
-- **Grid saat capture**: off, thirds, golden, square.
-- **Watermark kredit** opsional yang dibakar ke foto.
-- **Resolusi capture aman**: dipilih terbesar sampai 8 MP dari daftar
-  ukuran JPEG perangkat, supaya hemat memori di HP kelas bawah.
-- **Simpan ke Pictures/KameraPro** lewat MediaStore (Android 10+) atau
-  MediaScanner (Android 7 sampai 9), lalu tampil di Galeri Android.
+  kontrol tersebut disembunyikan dan dinonaktifkan otomatis.
+- **Flash otomatis** hanya ditampilkan bila perangkat punya flash
+  (`FLASH_INFO_AVAILABLE`).
+- **Ganti lensa depan/belakang** (tombol disembunyikan bila perangkat hanya
+  punya satu kamera).
+- **Resolusi foto** dapat diganti dari Pengaturan (daftar hingga 6 ukuran JPEG
+  perangkat, dibatasi 8 MP), kualitas JPEG dapat dipilih 100, 95, 92, 85, 75.
+- **Lembar Pengaturan**: resolusi foto, kualitas JPEG, panel PRO, manual
+  ISO/shutter, watermark kredit, Uji Sintetis, Kredit Pembuat, Tentang,
+  dan log diagnostik.
+- **Galeri aplikasi**: grid 3 kolom foto dan video, pratinjau layar penuh,
+  info ukuran dan tanggal, tombol **Verifikasi Kredit** (memanggil inti Rust)
+  dan **Hapus**.
+- **Thumbnail** foto terbaru di sebelah tombol rana, ketuk untuk membuka galeri.
+- **Simpan ke galeri publik**: foto ke Pictures/KameraPro, video ke
+  Movies/KameraPro lewat MediaStore (Android 10+) atau MediaScanner (Android 7
+  sampai 9).
 - **Uji Sintetis**: menjalankan semua fitur inti tanpa kamera (4 format gambar,
-  7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust) dan
-  melaporkan hasil lulus/gagal per item.
-- **Galeri**: daftar file hasil, ukuran, dan status kredit tiap file.
-- **Kredit & Tentang**: menampilkan kredit terenkripsi dan status verifikasi SHA-256.
+  7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust, rotasi +
+  potong rasio, dan metadata kredit video) dan melaporkan lulus/gagal per item.
 - **Kredit wajib terenkripsi** ditanam di binary dan di setiap file foto/video.
 
 ## Fitur inti Rust (CLI `kamera-pro`)
@@ -101,7 +126,7 @@ export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
 
 # 2. Build inti Rust untuk Android + APK
 platforms/android/build-apk.sh
-# hasil: platforms/android/dist/kamera-pro-0.1.0.apk
+# hasil: platforms/android/dist/kamera-pro-0.2.0.apk
 ```
 
 Skrip build melakukan:

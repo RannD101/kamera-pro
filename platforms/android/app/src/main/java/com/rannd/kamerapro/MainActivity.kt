@@ -2,9 +2,16 @@ package com.rannd.kamerapro
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -14,6 +21,7 @@ import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.TotalCaptureResult
 import android.media.ImageReader
+import android.media.MediaRecorder
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
@@ -23,60 +31,128 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.util.Size
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Layar utama Kamera Pro Android.
  *
- * Kotlin memegang Camera2 (izin, preview, capture JPEG). Setiap JPEG hasil
- * capture dikirim ke inti Rust lewat [NativeBridge.nativeProcessCapture]
- * untuk filter, grid, watermark, encode, dan metadata kredit wajib.
+ * Kotlin memegang Camera2 (izin, preview, foto, video, kontrol hardware),
+ * sedangkan inti Rust ([NativeBridge]) memproses hasil capture: rotasi,
+ * potong rasio, filter, watermark, encode, dan metadata kredit wajib.
  */
 class MainActivity : Activity(), SurfaceHolder.Callback {
-    private lateinit var previewView: SurfaceView
-    private lateinit var gridOverlay: GridOverlayView
-    private lateinit var statusText: TextView
-    private lateinit var logText: TextView
-    private lateinit var logScroll: ScrollView
-    private lateinit var filterSpinner: Spinner
-    private lateinit var gridSpinner: Spinner
-    private lateinit var overlayCheck: CheckBox
-    private lateinit var watermarkCheck: CheckBox
-    private lateinit var manualCheck: CheckBox
-    private lateinit var flashCheck: CheckBox
-    private lateinit var isoBar: SeekBar
-    private lateinit var shutterBar: SeekBar
+    // Tampilan
+    private lateinit var previewView: PreviewView
+    private lateinit var viewfinder: ViewfinderView
+    private lateinit var flashControl: View
+    private lateinit var flashIcon: ImageView
+    private lateinit var flashLabel: TextView
+    private lateinit var aspectControl: View
+    private lateinit var aspectLabel: TextView
+    private lateinit var timerControl: View
+    private lateinit var timerLabel: TextView
+    private lateinit var gridControl: View
+    private lateinit var gridLabel: TextView
+    private lateinit var settingsButton: View
+    private lateinit var statusChip: TextView
+    private lateinit var recordingIndicator: TextView
+    private lateinit var countdownText: TextView
+    private lateinit var filterRow: LinearLayout
+    private lateinit var proPanel: View
+    private lateinit var evRow: View
+    private lateinit var evLabel: TextView
+    private lateinit var evBar: SeekBar
+    private lateinit var isoRow: View
     private lateinit var isoLabel: TextView
+    private lateinit var isoBar: SeekBar
+    private lateinit var shutterRow: View
     private lateinit var shutterLabel: TextView
-    private lateinit var captureButton: Button
-    private lateinit var switchButton: Button
+    private lateinit var shutterBar: SeekBar
+    private lateinit var wbRow: View
+    private lateinit var wbLabel: TextView
+    private lateinit var wbButton: View
+    private lateinit var zoomRow: View
+    private lateinit var zoomLabel: TextView
+    private lateinit var zoomBar: SeekBar
+    private lateinit var modePhoto: TextView
+    private lateinit var modeVideo: TextView
+    private lateinit var thumbView: ImageView
+    private lateinit var shutterButton: ShutterButton
+    private lateinit var switchButton: View
+    private lateinit var settingsSheet: View
+    private lateinit var resolutionRow: TextView
+    private lateinit var qualityRow: TextView
+    private lateinit var proCheck: CheckBox
+    private lateinit var manualCheck: CheckBox
+    private lateinit var watermarkCheck: CheckBox
     private lateinit var selftestButton: Button
-    private lateinit var galleryButton: Button
     private lateinit var creditButton: Button
     private lateinit var aboutButton: Button
+    private lateinit var logScroll: View
+    private lateinit var logText: TextView
+    private lateinit var settingsClose: View
+    private lateinit var settingsDoneButton: Button
 
+    // Daftar pilihan
     private val filters = arrayOf("none", "mono", "sepia", "vivid", "cool", "warm", "negative")
+    private val filterLabels = arrayOf("Normal", "Mono", "Sepia", "Vivid", "Cool", "Warm", "Negative")
+    private val aspects = arrayOf("3:4", "1:1", "16:9", "4:3", "9:16", "off")
+    private val aspectLabels = arrayOf("3:4", "1:1", "16:9", "4:3", "9:16", "Penuh")
+    private val timers = intArrayOf(0, 3, 10)
+    private val timerLabels = arrayOf("Off", "3 dtk", "10 dtk")
     private val grids = arrayOf("off", "thirds", "golden", "square")
+    private val gridLabels = arrayOf("Off", "Sepertiga", "Golden", "Kotak")
+    private val flashLabels = arrayOf("Off", "Auto", "Torch")
     private val isoSteps = intArrayOf(100, 200, 400, 800, 1600, 3200)
+    private val qualitySteps = intArrayOf(100, 95, 92, 85, 75)
+    private val wbNames = arrayOf("AUTO", "DAYLIGHT", "CLOUDY", "TUNGSTEN", "FLUORESCENT")
+    private val wbModes = intArrayOf(
+        CameraMetadata.CONTROL_AWB_MODE_AUTO,
+        CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT,
+        CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+        CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT,
+        CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT,
+    )
 
+    // Pilihan aktif
+    private var filterIndex = 0
+    private var aspectIndex = 0
+    private var timerIndex = 0
+    private var gridIndex = 0
+    private var flashIndex = 0
+    private var qualityIndex = 2
+    private var proEnabled = false
+    private var watermarkEnabled = true
+    private var videoMode = false
+    private var wbIndex = 0
+    private var availableWb = mutableListOf<Int>()
+    private var captureSizeIndex = 0
+
+    // Kamera
     private var lensFacing = CameraCharacteristics.LENS_FACING_BACK
     private var cameraId: String? = null
     private var cameraDevice: CameraDevice? = null
@@ -84,22 +160,48 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var imageReader: ImageReader? = null
     private var previewSurface: Surface? = null
     private var characteristics: CameraCharacteristics? = null
+    private var captureSizeOptions: List<Size> = listOf(Size(1280, 720))
     private var captureSize: Size = Size(1280, 720)
     private var previewSize: Size = Size(1280, 720)
+    private var videoSize: Size = Size(1280, 720)
+    private var cameraCount = 0
 
+    // Kemampuan perangkat
     private var manualSupported = false
     private var flashSupported = false
-    private var isoMin = 100L
-    private var isoMax = 3200L
+    private var evSupported = false
+    private var evMin = 0
+    private var evMax = 0
+    private var evStep = 0.5f
+    private var isoMin = 100
+    private var isoMax = 3200
     private var exposureMinNs = 1_000_000L
     private var exposureMaxNs = 100_000_000L
+    private var maxZoom = 1f
 
+    // Status capture
     private val busy = AtomicBoolean(false)
     private var outputDir: File? = null
+    private var countdownRunning = false
+    @Volatile private var pendingRotation = 0
+    @Volatile private var pendingFilter = "none"
+    @Volatile private var pendingAspect = "3:4"
+    @Volatile private var pendingWatermark = true
+    @Volatile private var pendingQuality = 92
+
+    // Video
+    private var mediaRecorder: MediaRecorder? = null
+    private var recording = false
+    private var recordStartedAt = 0L
+    private var recordFile: File? = null
+
+    private var statusRunnable: Runnable? = null
 
     private val bgThread = HandlerThread("KameraPro").apply { start() }
     private val bgHandler = Handler(bgThread.looper)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val density by lazy { resources.displayMetrics.density }
 
     // ---------------------------------------------------------------------
     // Daur hidup
@@ -109,69 +211,38 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        outputDir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KameraPro").apply {
-            mkdirs()
-        }
+        outputDir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KameraPro").apply { mkdirs() }
 
-        previewView = findViewById(R.id.preview)
-        gridOverlay = findViewById(R.id.gridOverlay)
-        statusText = findViewById(R.id.statusText)
-        logText = findViewById(R.id.logText)
-        logScroll = findViewById(R.id.logScroll)
-        filterSpinner = findViewById(R.id.filterSpinner)
-        gridSpinner = findViewById(R.id.gridSpinner)
-        overlayCheck = findViewById(R.id.overlayCheck)
-        watermarkCheck = findViewById(R.id.watermarkCheck)
-        manualCheck = findViewById(R.id.manualCheck)
-        flashCheck = findViewById(R.id.flashCheck)
-        isoBar = findViewById(R.id.isoBar)
-        shutterBar = findViewById(R.id.shutterBar)
-        isoLabel = findViewById(R.id.isoLabel)
-        shutterLabel = findViewById(R.id.shutterLabel)
-        captureButton = findViewById(R.id.captureButton)
-        switchButton = findViewById(R.id.switchButton)
-        selftestButton = findViewById(R.id.selftestButton)
-        galleryButton = findViewById(R.id.galleryButton)
-        creditButton = findViewById(R.id.creditButton)
-        aboutButton = findViewById(R.id.aboutButton)
-
-        filterSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, filters)
-        gridSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, grids)
-        gridSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                gridOverlay.kind = grids[position.coerceIn(grids.indices)]
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        manualCheck.setOnCheckedChangeListener { _, _ -> updateManualLabels(); updatePreview() }
-        flashCheck.setOnCheckedChangeListener { _, _ -> updatePreview() }
-        isoBar.setOnSeekBarChangeListener(seekListener { updateManualLabels() })
-        shutterBar.setOnSeekBarChangeListener(seekListener { updateManualLabels() })
-
-        captureButton.setOnClickListener { takePhoto() }
-        switchButton.setOnClickListener { toggleLens() }
-        selftestButton.setOnClickListener { runSelftest() }
-        galleryButton.setOnClickListener { showGallery() }
-        creditButton.setOnClickListener { showCredit() }
-        aboutButton.setOnClickListener { showAbout() }
+        bindViews()
+        setupListeners()
+        setupGestures()
 
         previewView.holder.addCallback(this)
 
-        statusText.text = NativeBridge.nativeVersion() + "\nMenyiapkan kamera..."
         appendLog(NativeBridge.nativeVersion())
         appendLog("Kredit: " + (NativeBridge.nativeCredit().lines().firstOrNull() ?: ""))
+        updateAllLabels()
+        updateModeUi()
+        refreshThumbnail()
 
-        updateManualLabels()
+        flashControl.visibility = View.GONE
+        flashSupported = false
+        manualSupported = false
         manualCheck.isEnabled = false
-        flashCheck.isEnabled = false
-        isoBar.isEnabled = false
-        shutterBar.isEnabled = false
 
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshThumbnail()
+    }
+
+    override fun onPause() {
+        if (recording) stopRecording()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -186,13 +257,193 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_AUDIO) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            appendLog(
+                if (granted) "Izin mikrofon diberikan: video akan menyertakan suara."
+                else "Izin mikrofon ditolak: video direkam tanpa suara.",
+            )
+            return
+        }
         if (requestCode != REQ_CAMERA) return
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             appendLog("Izin kamera diberikan.")
             if (previewSurface?.isValid == true) openCamera()
         } else {
-            appendLog("Izin kamera ditolak. Kamera tidak bisa dibuka, tapi Uji Sintetis, Galeri, dan Kredit tetap jalan.")
-            statusText.text = NativeBridge.nativeVersion() + "\nIzin kamera belum diberikan."
+            appendLog("Izin kamera ditolak. Kamera tidak bisa dibuka, tapi Uji Sintetis dan Galeri tetap jalan.")
+            showStatus("Izin kamera diperlukan", 3000)
+        }
+    }
+
+    private fun bindViews() {
+        previewView = findViewById(R.id.preview)
+        viewfinder = findViewById(R.id.viewfinder)
+        flashControl = findViewById(R.id.flashControl)
+        flashIcon = findViewById(R.id.flashIcon)
+        flashLabel = findViewById(R.id.flashLabel)
+        aspectControl = findViewById(R.id.aspectControl)
+        aspectLabel = findViewById(R.id.aspectLabel)
+        timerControl = findViewById(R.id.timerControl)
+        timerLabel = findViewById(R.id.timerLabel)
+        gridControl = findViewById(R.id.gridControl)
+        gridLabel = findViewById(R.id.gridLabel)
+        settingsButton = findViewById(R.id.settingsButton)
+        statusChip = findViewById(R.id.statusChip)
+        recordingIndicator = findViewById(R.id.recordingIndicator)
+        countdownText = findViewById(R.id.countdownText)
+        filterRow = findViewById(R.id.filterRow)
+        proPanel = findViewById(R.id.proPanel)
+        evRow = findViewById(R.id.evRow)
+        evLabel = findViewById(R.id.evLabel)
+        evBar = findViewById(R.id.evBar)
+        isoRow = findViewById(R.id.isoRow)
+        isoLabel = findViewById(R.id.isoLabel)
+        isoBar = findViewById(R.id.isoBar)
+        shutterRow = findViewById(R.id.shutterRow)
+        shutterLabel = findViewById(R.id.shutterLabel)
+        shutterBar = findViewById(R.id.shutterBar)
+        wbRow = findViewById(R.id.wbRow)
+        wbLabel = findViewById(R.id.wbLabel)
+        wbButton = findViewById(R.id.wbButton)
+        zoomRow = findViewById(R.id.zoomRow)
+        zoomLabel = findViewById(R.id.zoomLabel)
+        zoomBar = findViewById(R.id.zoomBar)
+        modePhoto = findViewById(R.id.modePhoto)
+        modeVideo = findViewById(R.id.modeVideo)
+        thumbView = findViewById(R.id.thumbView)
+        shutterButton = findViewById(R.id.shutterButton)
+        switchButton = findViewById(R.id.switchButton)
+        settingsSheet = findViewById(R.id.settingsSheet)
+        resolutionRow = findViewById(R.id.resolutionRow)
+        qualityRow = findViewById(R.id.qualityRow)
+        proCheck = findViewById(R.id.proCheck)
+        manualCheck = findViewById(R.id.manualCheck)
+        watermarkCheck = findViewById(R.id.watermarkCheck)
+        selftestButton = findViewById(R.id.selftestButton)
+        creditButton = findViewById(R.id.creditButton)
+        aboutButton = findViewById(R.id.aboutButton)
+        logScroll = findViewById(R.id.logScroll)
+        logText = findViewById(R.id.logText)
+        settingsClose = findViewById(R.id.settingsClose)
+        settingsDoneButton = findViewById(R.id.settingsDoneButton)
+    }
+
+    private fun setupListeners() {
+        flashControl.setOnClickListener {
+            if (!flashSupported) return@setOnClickListener
+            flashIndex = (flashIndex + 1) % flashLabels.size
+            updateAllLabels()
+            updatePreview()
+        }
+        aspectControl.setOnClickListener {
+            aspectIndex = (aspectIndex + 1) % aspects.size
+            updateAllLabels()
+        }
+        timerControl.setOnClickListener {
+            timerIndex = (timerIndex + 1) % timers.size
+            updateAllLabels()
+        }
+        gridControl.setOnClickListener {
+            gridIndex = (gridIndex + 1) % grids.size
+            updateAllLabels()
+        }
+        settingsButton.setOnClickListener { openSettings() }
+        settingsClose.setOnClickListener { settingsSheet.visibility = View.GONE }
+        settingsDoneButton.setOnClickListener { settingsSheet.visibility = View.GONE }
+
+        resolutionRow.setOnClickListener {
+            if (captureSizeOptions.size <= 1) {
+                showStatus("Hanya satu resolusi tersedia")
+                return@setOnClickListener
+            }
+            captureSizeIndex = (captureSizeIndex + 1) % captureSizeOptions.size
+            captureSize = captureSizeOptions[captureSizeIndex]
+            updateSettingsRows()
+            appendLog("Resolusi diganti ke ${captureSize.width}x${captureSize.height}")
+            closeCamera()
+            if (previewSurface?.isValid == true) openCamera()
+        }
+        qualityRow.setOnClickListener {
+            qualityIndex = (qualityIndex + 1) % qualitySteps.size
+            updateSettingsRows()
+        }
+        proCheck.setOnCheckedChangeListener { _, checked ->
+            proEnabled = checked
+            proPanel.visibility = if (proEnabled) View.VISIBLE else View.GONE
+            updateFilterChips()
+            updateProLabels()
+            updatePreview()
+        }
+        manualCheck.setOnCheckedChangeListener { _, _ ->
+            updateProLabels()
+            updatePreview()
+        }
+        watermarkCheck.setOnCheckedChangeListener { _, checked -> watermarkEnabled = checked }
+
+        evBar.setOnSeekBarChangeListener(seekListener { updateProLabels(); updatePreview() })
+        isoBar.setOnSeekBarChangeListener(seekListener { updateProLabels(); updatePreview() })
+        shutterBar.setOnSeekBarChangeListener(seekListener { updateProLabels(); updatePreview() })
+        zoomBar.setOnSeekBarChangeListener(seekListener { updateProLabels(); updatePreview() })
+        wbButton.setOnClickListener {
+            if (availableWb.size <= 1) return@setOnClickListener
+            wbIndex = (wbIndex + 1) % availableWb.size
+            updateProLabels()
+            updatePreview()
+        }
+
+        modePhoto.setOnClickListener {
+            if (recording) {
+                showStatus("Sedang merekam video")
+                return@setOnClickListener
+            }
+            videoMode = false
+            updateModeUi()
+        }
+        modeVideo.setOnClickListener {
+            if (recording) {
+                showStatus("Sedang merekam video")
+                return@setOnClickListener
+            }
+            videoMode = true
+            updateModeUi()
+            ensureAudioPermission()
+        }
+
+        thumbView.setOnClickListener {
+            startActivity(Intent(this, GalleryActivity::class.java))
+        }
+        shutterButton.setOnClickListener {
+            if (videoMode) toggleRecording() else onShutterPressed()
+        }
+        switchButton.setOnClickListener { toggleLens() }
+
+        selftestButton.setOnClickListener { runSelftest() }
+        creditButton.setOnClickListener { showNativeTextDialog("Kredit Pembuat") { NativeBridge.nativeCredit() } }
+        aboutButton.setOnClickListener { showNativeTextDialog("Tentang Kamera Pro") { NativeBridge.nativeAbout() } }
+    }
+
+    private fun setupGestures() {
+        val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                viewfinder.showFocus(e.x, e.y)
+                triggerFocus()
+                return true
+            }
+        })
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (maxZoom <= 1.01f) return false
+                val newZoom = (currentZoom() * detector.scaleFactor).coerceIn(1f, maxZoom)
+                zoomBar.progress = (((newZoom - 1f) / (maxZoom - 1f)) * 100f).roundToInt().coerceIn(0, 100)
+                updateProLabels()
+                updatePreview()
+                return true
+            }
+        })
+        viewfinder.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (!scaleDetector.isInProgress) tapDetector.onTouchEvent(event)
+            true
         }
     }
 
@@ -208,12 +459,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        if (recording) stopRecording()
         previewSurface = null
         closeCamera()
     }
 
     // ---------------------------------------------------------------------
-    // Kamera2
+    // Camera2
     // ---------------------------------------------------------------------
 
     private fun openCamera() {
@@ -230,9 +482,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             appendLog("Gagal membaca daftar kamera: ${e.message}")
             emptyArray()
         }
+        cameraCount = ids.size
+        switchButton.visibility = if (cameraCount > 1) View.VISIBLE else View.INVISIBLE
         if (ids.isEmpty()) {
-            statusText.text = NativeBridge.nativeVersion() + "\nTidak ada kamera di perangkat ini. Uji Sintetis tetap bisa dipakai."
-            appendLog("Kamera: tidak ditemukan. Tekan Uji Sintetis untuk mencoba fitur.")
+            appendLog("Kamera: tidak ada kamera fisik. Buka Pengaturan lalu pilih Uji Sintetis.")
+            showStatus("Tidak ada kamera, coba Uji Sintetis", 4000)
             return
         }
 
@@ -280,18 +534,45 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         manualSupported = isoRange != null && expRange != null &&
             hw != CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY &&
             aeModes.contains(CaptureRequest.CONTROL_AE_MODE_OFF)
-        isoMin = isoRange?.lower?.toLong() ?: 100L
-        isoMax = isoRange?.upper?.toLong() ?: 3200L
+        isoMin = isoRange?.lower ?: 100
+        isoMax = isoRange?.upper ?: 3200
         exposureMinNs = expRange?.lower ?: 1_000_000L
         exposureMaxNs = expRange?.upper ?: 100_000_000L
         flashSupported = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
+        if (!flashSupported) flashIndex = 0
 
+        val evRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val evStepR = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+        evSupported = evRange != null && evRange.upper > evRange.lower && evStepR != null
+        if (evSupported) {
+            evMin = evRange!!.lower
+            evMax = evRange.upper
+            evStep = evStepR!!.toFloat()
+            evBar.max = (evMax - evMin).coerceAtLeast(1)
+            evBar.progress = (0 - evMin).coerceIn(0, evBar.max)
+        }
+
+        val wbAvail = ch.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.toSet() ?: emptySet()
+        availableWb = mutableListOf()
+        for (i in wbModes.indices) {
+            if (wbAvail.isEmpty() || wbAvail.contains(wbModes[i])) availableWb.add(wbModes[i])
+        }
+        wbIndex = 0
+
+        val maxZ = ch.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
+        maxZoom = maxZ.coerceIn(1f, 8f)
+        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        if (active == null || active.width() <= 0 || active.height() <= 0) maxZoom = 1f
+
+        // Kontrol yang tidak didukung hardware disembunyikan.
+        flashControl.visibility = if (flashSupported) View.VISIBLE else View.GONE
+        evRow.visibility = if (evSupported) View.VISIBLE else View.GONE
+        isoRow.visibility = if (manualSupported) View.VISIBLE else View.GONE
+        shutterRow.visibility = if (manualSupported) View.VISIBLE else View.GONE
+        wbRow.visibility = if (availableWb.size > 1) View.VISIBLE else View.GONE
+        zoomRow.visibility = if (maxZoom > 1.01f) View.VISIBLE else View.GONE
         manualCheck.isEnabled = manualSupported
-        isoBar.isEnabled = manualSupported
-        shutterBar.isEnabled = manualSupported
-        flashCheck.isEnabled = flashSupported
         if (!manualSupported) manualCheck.isChecked = false
-        if (!flashSupported) flashCheck.isChecked = false
 
         val hwName = when (hw) {
             CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY (dasar)"
@@ -300,32 +581,29 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
             else -> "level $hw"
         }
-        val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-            ?.joinToString(" / ") ?: "-"
         val facing = if (lensFacing == CameraCharacteristics.LENS_FACING_FRONT) "depan" else "belakang"
-        statusText.text = "${NativeBridge.nativeVersion()} | kamera $facing\n" +
-            "hardware: $hwName | ISO: $isoMin..$isoMax | exposure: ${exposureMinNs / 1000}..${exposureMaxNs / 1000} us\n" +
-            "flash: ${if (flashSupported) "ada" else "tidak ada"} | kontrol manual: ${if (manualSupported) "didukung" else "tidak didukung (disembunyikan)"} | f: $focal mm"
-        appendLog("Kamera $facing siap. Hardlevel: $hwName, manual: $manualSupported, flash: $flashSupported")
+        appendLog(
+            "Kamera $facing siap | hardware: $hwName | manual: ${if (manualSupported) "didukung" else "tidak didukung"} " +
+                "| flash: ${if (flashSupported) "ada" else "tidak ada"} | zoom maks: ${String.format(Locale.US, "%.1fx", maxZoom)}",
+        )
+        updateAllLabels()
+        updateProLabels()
     }
 
     private fun chooseSizes(ch: CameraCharacteristics) {
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
         val jpegSizes = map.getOutputSizes(ImageFormat.JPEG) ?: emptyArray()
 
-        // Batasi 8 MP supaya aman di perangkat kelas bawah (dekorasi RGBA di Rust).
+        // Batasi 8 MP supaya aman di perangkat kelas bawah (pemrosesan RGBA di Rust).
         val maxPixels = 8_000_000L
-        var best: Size? = null
-        var bestPixels = 0L
-        for (s in jpegSizes) {
-            val px = s.width.toLong() * s.height.toLong()
-            if (px <= maxPixels && px > bestPixels) {
-                best = s
-                bestPixels = px
-            }
-        }
-        if (best == null) best = jpegSizes.minByOrNull { it.width.toLong() * it.height.toLong() }
-        captureSize = best ?: Size(1280, 720)
+        val options = jpegSizes
+            .filter { it.width.toLong() * it.height.toLong() in 300_000L..maxPixels }
+            .sortedByDescending { it.width.toLong() * it.height.toLong() }
+            .distinctBy { it.width.toString() + "x" + it.height }
+            .take(6)
+        captureSizeOptions = if (options.isNotEmpty()) options else listOf(Size(1280, 720))
+        if (captureSizeIndex >= captureSizeOptions.size) captureSizeIndex = 0
+        captureSize = captureSizeOptions[captureSizeIndex]
 
         val previewSizes = map.getOutputSizes(SurfaceView::class.java) ?: emptyArray()
         val vw = if (previewView.width > 0) previewView.width else 1080
@@ -335,15 +613,30 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         var pScore = Double.MAX_VALUE
         for (s in previewSizes) {
             if (s.width > 1920 || s.height > 1920) continue
-            val ratio = s.width.toDouble() / s.height.toDouble()
-            val score = min(abs(ratio - target), abs(ratio - 1.0 / target)) * 1000.0 + abs(s.width - 1280)
+            val longSide = maxOf(s.width, s.height).toDouble()
+            val shortSide = minOf(s.width, s.height).toDouble()
+            val portraitRatio = shortSide / longSide
+            val score = abs(portraitRatio - target) * 1000.0 + abs(longSide - 1280)
             if (score < pScore) {
                 pScore = score
                 pBest = s
             }
         }
         previewSize = pBest ?: Size(1280, 720)
-        appendLog("Ukuran capture ${captureSize.width}x${captureSize.height}, preview ${previewSize.width}x${previewSize.height}")
+        previewView.aspectRatio = minOf(previewSize.width, previewSize.height).toFloat() /
+            maxOf(previewSize.width, previewSize.height).toFloat()
+        videoSize = chooseVideoSize(ch, map)
+        updateSettingsRows()
+        appendLog("Capture ${captureSize.width}x${captureSize.height}, preview ${previewSize.width}x${previewSize.height}, video ${videoSize.width}x${videoSize.height}")
+    }
+
+    private fun chooseVideoSize(ch: CameraCharacteristics, map: android.hardware.camera2.params.StreamConfigurationMap): Size {
+        val sizes = map.getOutputSizes(MediaRecorder::class.java) ?: emptyArray()
+        val maxPixels = 1280L * 720L
+        val best = sizes
+            .filter { it.width.toLong() * it.height.toLong() <= maxPixels && minOf(it.width, it.height) >= 480 }
+            .maxByOrNull { it.width.toLong() * it.height.toLong() }
+        return best ?: sizes.minByOrNull { it.width.toLong() * it.height.toLong() } ?: Size(1280, 720)
     }
 
     private val stateCallback = object : CameraDevice.StateCallback() {
@@ -369,9 +662,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun createPreviewSession(camera: CameraDevice) {
         val surf = previewSurface ?: return
         closeReader()
-        val reader = ImageReader.newInstance(captureSize.width, captureSize.height, ImageFormat.JPEG, 2)
+        closeSession()
+        val reader = try {
+            ImageReader.newInstance(captureSize.width, captureSize.height, ImageFormat.JPEG, 2)
+        } catch (e: Exception) {
+            appendLog("Gagal menyiapkan penangkap gambar: ${e.message}")
+            return
+        }
         reader.setOnImageAvailableListener({ r ->
-            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val image = try {
+                r.acquireLatestImage()
+            } catch (e: Exception) {
+                null
+            } ?: return@setOnImageAvailableListener
             val bytes: ByteArray
             try {
                 val buffer = image.planes[0].buffer
@@ -385,11 +688,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         imageReader = reader
 
         try {
-            camera.createCaptureSession(
-                listOf(surf, reader.surface),
-                sessionCallback,
-                bgHandler,
-            )
+            camera.createCaptureSession(listOf(surf, reader.surface), sessionCallback, bgHandler)
         } catch (e: Exception) {
             appendLog("Gagal membuat sesi kamera: ${e.message}")
         }
@@ -411,6 +710,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val camera = cameraDevice ?: return
         val session = captureSession ?: return
         val surf = previewSurface ?: return
+        if (recording) return
         try {
             val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
             builder.addTarget(surf)
@@ -422,19 +722,79 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun applyControls(builder: CaptureRequest.Builder, still: Boolean) {
-        if (manualCheck.isChecked && manualSupported) {
-            val iso = isoSteps[isoBar.progress.coerceIn(isoSteps.indices)].toLong()
+        if (manualModeActive()) {
+            val iso = isoSteps[isoBar.progress.coerceIn(isoSteps.indices)]
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(isoMin, isoMax).toInt())
+            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso.coerceIn(isoMin, isoMax))
             builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs().coerceIn(exposureMinNs, exposureMaxNs))
-        } else if (still && flashCheck.isChecked && flashSupported) {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH)
-            builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_SINGLE)
         } else {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            when {
+                still && flashIndex == 1 && flashSupported -> {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH)
+                    builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_SINGLE)
+                }
+                still && flashIndex == 2 && flashSupported -> {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH)
+                    builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_SINGLE)
+                }
+                else -> {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                    if (!still && flashSupported && flashIndex == 2) {
+                        builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+                    }
+                }
+            }
+            if (evSupported && proEnabled && !manualModeActive()) {
+                builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, currentEv())
+            }
+        }
+
+        if (availableWb.isNotEmpty()) {
+            builder.set(CaptureRequest.CONTROL_AWB_MODE, availableWb[wbIndex.coerceIn(availableWb.indices)])
+        }
+        val crop = cropRegion()
+        if (crop != null) builder.set(CaptureRequest.SCALER_CROP_REGION, crop)
+    }
+
+    private fun manualModeActive(): Boolean = manualSupported && proEnabled && manualCheck.isChecked
+
+    private fun currentEv(): Int = (evMin + evBar.progress).coerceIn(evMin, evMax)
+
+    private fun currentZoom(): Float = 1f + (zoomBar.progress.coerceIn(0, 100) / 100f) * (maxZoom - 1f)
+
+    private fun cropRegion(): Rect? {
+        val ch = characteristics ?: return null
+        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+        val zoom = currentZoom()
+        if (zoom <= 1.001f) return active
+        val w = (active.width() / zoom).roundToInt().coerceIn(1, active.width())
+        val h = (active.height() / zoom).roundToInt().coerceIn(1, active.height())
+        val cx = active.centerX()
+        val cy = active.centerY()
+        val left = (cx - w / 2).coerceIn(active.left, active.right - w)
+        val top = (cy - h / 2).coerceIn(active.top, active.bottom - h)
+        return Rect(left, top, left + w, top + h)
+    }
+
+    private fun triggerFocus() {
+        val camera = cameraDevice ?: return
+        val session = captureSession ?: return
+        val ch = characteristics ?: return
+        val afModes = ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: return
+        if (!afModes.contains(CaptureRequest.CONTROL_AF_MODE_AUTO)) return
+        try {
+            val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+            previewSurface?.let { req.addTarget(it) }
+            req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+            req.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+            applyControls(req, still = false)
+            session.capture(req.build(), null, bgHandler)
+        } catch (e: Exception) {
+            // fokus otomatis tidak wajib berhasil
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun jpegOrientation(): Int {
         val ch = characteristics ?: return 0
         val sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
@@ -461,13 +821,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun closeCamera() {
+    private fun closeSession() {
         try {
             captureSession?.close()
         } catch (e: Exception) {
             // abaikan
         }
         captureSession = null
+    }
+
+    private fun closeCamera() {
+        closeSession()
         try {
             cameraDevice?.close()
         } catch (e: Exception) {
@@ -478,6 +842,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun toggleLens() {
+        if (recording) {
+            showStatus("Sedang merekam video")
+            return
+        }
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         val target = if (lensFacing == CameraCharacteristics.LENS_FACING_BACK) {
             CameraCharacteristics.LENS_FACING_FRONT
@@ -497,40 +865,73 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (!available) {
-            appendLog("Lensa ${if (target == CameraCharacteristics.LENS_FACING_FRONT) "depan" else "belakang"} tidak tersedia di perangkat ini.")
+            showStatus("Lensa ${if (target == CameraCharacteristics.LENS_FACING_FRONT) "depan" else "belakang"} tidak tersedia", 2500)
             return
         }
         lensFacing = target
         closeCamera()
-        openCamera()
+        if (previewSurface?.isValid == true) openCamera()
     }
 
     // ---------------------------------------------------------------------
     // Ambil foto
     // ---------------------------------------------------------------------
 
+    private fun onShutterPressed() {
+        if (countdownRunning) return
+        val delay = timers[timerIndex]
+        if (delay <= 0) {
+            takePhoto()
+            return
+        }
+        countdownRunning = true
+        var remaining = delay
+        countdownText.visibility = View.VISIBLE
+        fun tick() {
+            if (remaining <= 0) {
+                countdownText.visibility = View.GONE
+                countdownRunning = false
+                takePhoto()
+                return
+            }
+            countdownText.text = remaining.toString()
+            remaining -= 1
+            mainHandler.postDelayed({ tick() }, 1000)
+        }
+        tick()
+    }
+
     private fun takePhoto() {
         val camera = cameraDevice
         val session = captureSession
         val reader = imageReader
         if (camera == null || session == null || reader == null) {
-            appendLog("Kamera belum siap. Tekan Uji Sintetis untuk mencoba fitur tanpa kamera.")
+            showStatus("Kamera belum siap", 2000)
+            appendLog("Kamera belum siap. Buka Pengaturan lalu pilih Uji Sintetis untuk mencoba tanpa kamera.")
             return
         }
         if (!busy.compareAndSet(false, true)) {
-            appendLog("Masih memproses, tunggu sebentar...")
+            showStatus("Masih memproses, tunggu sebentar", 1500)
             return
         }
+        pendingRotation = jpegOrientation()
+        pendingFilter = filters[filterIndex]
+        pendingAspect = aspects[aspectIndex]
+        pendingWatermark = watermarkEnabled
+        pendingQuality = qualitySteps[qualityIndex]
+        shutterButton.isBusy = true
         try {
             val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             req.addTarget(reader.surface)
             applyControls(req, still = true)
-            req.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
+            // JPEG dibiarkan dalam orientasi sensor; inti Rust memutar sesuai pendingRotation.
+            req.set(CaptureRequest.JPEG_ORIENTATION, 0)
             session.capture(req.build(), captureCallback, bgHandler)
-            appendLog("Menangkap foto ${captureSize.width}x${captureSize.height}...")
         } catch (e: Exception) {
             busy.set(false)
+            shutterButton.isBusy = false
             appendLog("Gagal menangkap foto: ${e.message}")
+            showStatus("Gagal menangkap foto", 2000)
         }
     }
 
@@ -540,7 +941,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             request: CaptureRequest,
             result: TotalCaptureResult,
         ) {
-            appendLog("Sensor selesai, gambar diproses inti Rust...")
+            // proses berlanjut saat ImageReader menerima JPEG
         }
 
         override fun onCaptureFailed(
@@ -549,69 +950,93 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             failure: CaptureFailure,
         ) {
             busy.set(false)
-            appendLog("Capture gagal: alasan ${failure.reason}")
+            mainHandler.post {
+                shutterButton.isBusy = false
+                appendLog("Capture gagal: alasan ${failure.reason}")
+                showStatus("Capture gagal", 2000)
+            }
         }
     }
 
     private fun processCaptured(bytes: ByteArray) {
+        var status = "Gagal memproses foto"
+        var savedPath = ""
+        var savedDim = ""
         try {
             val dir = outputDir ?: return
-            val filter = filters[filterSpinner.selectedItemPosition.coerceIn(filters.indices)]
-            val grid = if (overlayCheck.isChecked) {
-                grids[gridSpinner.selectedItemPosition.coerceIn(grids.indices)]
-            } else {
-                "off"
-            }
             val result = NativeBridge.nativeProcessCapture(
                 bytes,
                 dir.absolutePath,
                 "jpeg",
-                92,
-                filter,
-                grid,
-                overlayCheck.isChecked,
-                watermarkCheck.isChecked,
+                pendingQuality,
+                pendingFilter,
+                "off",
+                false,
+                pendingWatermark,
+                pendingAspect,
+                pendingRotation,
             )
             if (result.startsWith("OK|")) {
                 val parts = result.split("|")
-                val path = parts.getOrElse(1) { "" }
-                val dim = parts.getOrElse(2) { "?" }
+                savedPath = parts.getOrElse(1) { "" }
+                savedDim = parts.getOrElse(2) { "?" }
                 val size = parts.getOrElse(3) { "?" }
                 val credit = parts.getOrElse(4) { "?" }
-                appendLog("Tersimpan: $path ($dim, $size byte, $credit)")
-                publishToGallery(File(path))
+                appendLog("Tersimpan: $savedPath ($savedDim, $size byte, $credit)")
+                publishToGallery(File(savedPath), isVideo = false)
+                status = "Tersimpan $savedDim"
             } else {
+                status = "Gagal memproses foto"
                 appendLog("Gagal memproses foto: $result")
             }
         } catch (e: Exception) {
+            status = "Gagal memproses foto"
             appendLog("Gagal memproses foto: ${e.message}")
         } finally {
             busy.set(false)
+            mainHandler.post {
+                shutterButton.isBusy = false
+                showStatus(status, 1800)
+                if (savedPath.isNotEmpty()) refreshThumbnail()
+            }
+            if (savedPath.isNotEmpty()) {
+                appendLog("Hasil $savedDim tersimpan di galeri aplikasi.")
+            }
         }
     }
 
-    /** Salin hasil ke folder Pictures publik supaya muncul di Galeri Android. */
-    private fun publishToGallery(file: File) {
+    /** Salin hasil ke folder publik supaya muncul di Galeri Android. */
+    private fun publishToGallery(file: File, isVideo: Boolean) {
         if (!file.exists()) return
+        val mime = when {
+            isVideo -> "video/mp4"
+            file.extension.equals("png", ignoreCase = true) -> "image/png"
+            else -> "image/jpeg"
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val collection = if (isVideo) {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val relative = if (isVideo) "Movies/KameraPro" else "Pictures/KameraPro"
                 val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/KameraPro")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                val uri = resolver.insert(collection, values)
                 if (uri != null) {
                     resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    appendLog("Disalin ke Galeri Android: Pictures/KameraPro/${file.name}")
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                    appendLog("Disalin ke Galeri Android: $relative/${file.name}")
                 }
             } else {
-                MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/jpeg"), null)
+                MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf(mime), null)
             }
         } catch (e: Exception) {
             appendLog("Gagal menyalin ke galeri publik: ${e.message}")
@@ -619,66 +1044,313 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     // ---------------------------------------------------------------------
-    // Tombol fitur inti Rust
+    // Rekam video
     // ---------------------------------------------------------------------
 
-    private fun runSelftest() {
-        if (!busy.compareAndSet(false, true)) return
-        appendLog("Menjalankan uji sintetis (tanpa kamera)...")
-        bgHandler.post {
-            try {
-                val dir = File(outputDir, "selftest").apply { mkdirs() }
-                val report = NativeBridge.nativeSelftest(dir.absolutePath)
-                appendLog(report)
-            } catch (e: Exception) {
-                appendLog("Selftest gagal: ${e.message}")
-            } finally {
-                busy.set(false)
-            }
+    private fun toggleRecording() {
+        if (recording) stopRecording() else startRecording()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createMediaRecorder(): MediaRecorder {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(this)
+        } else {
+            MediaRecorder()
         }
     }
 
-    private fun showGallery() {
-        val dir = outputDir ?: return
-        bgHandler.post {
-            try {
-                appendLog(NativeBridge.nativeGallery(dir.absolutePath))
-            } catch (e: Exception) {
-                appendLog("Galeri gagal dibaca: ${e.message}")
-            }
+    private fun ensureAudioPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
         }
     }
 
-    private fun showCredit() {
-        bgHandler.post {
-            try {
-                appendLog(NativeBridge.nativeCredit())
-            } catch (e: Exception) {
-                appendLog("Kredit gagal dibaca: ${e.message}")
+    private fun startRecording() {
+        if (busy.get()) {
+            showStatus("Masih memproses...", 1500)
+            return
+        }
+        val camera = cameraDevice
+        val surf = previewSurface
+        val ch = characteristics
+        val dir = outputDir
+        if (camera == null || surf == null || !surf.isValid || ch == null || dir == null) {
+            showStatus("Kamera belum siap", 2000)
+            return
+        }
+        try {
+            captureSession?.stopRepeating()
+            val size = videoSize
+            val file = File(dir, "video_" + timestampName() + ".mp4")
+            recordFile = file
+            val recorder = createMediaRecorder()
+            mediaRecorder = recorder
+            val hasAudio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (hasAudio) {
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
             }
+            recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.setVideoEncodingBitRate(6_000_000)
+            recorder.setVideoFrameRate(30)
+            recorder.setVideoSize(size.width, size.height)
+            recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            if (hasAudio) {
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                recorder.setAudioEncodingBitRate(128_000)
+                recorder.setAudioSamplingRate(44_100)
+            }
+            recorder.setOrientationHint(jpegOrientation())
+            recorder.prepare()
+            closeReader()
+            camera.createCaptureSession(listOf(surf, recorder.surface), recordingSessionCallback, mainHandler)
+        } catch (e: Exception) {
+            appendLog("Gagal mulai merekam: ${e.message}")
+            showStatus("Gagal mulai merekam", 2500)
+            cleanupRecorder()
+            recordFile = null
+            recreatePreview()
         }
     }
 
-    private fun showAbout() {
-        bgHandler.post {
+    private val recordingSessionCallback = object : CameraCaptureSession.StateCallback() {
+        override fun onConfigured(session: CameraCaptureSession) {
+            val camera = cameraDevice
+            val recorder = mediaRecorder
+            if (camera == null || recorder == null) return
+            captureSession = session
             try {
-                val about = NativeBridge.nativeAbout()
-                appendLog(about)
-                mainHandler.post { Toast.makeText(this, "Kamera Pro (Apache-2.0, by Rann)", Toast.LENGTH_SHORT).show() }
+                val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                previewSurface?.let { req.addTarget(it) }
+                req.addTarget(recorder.surface)
+                applyControls(req, still = false)
+                session.setRepeatingRequest(req.build(), null, mainHandler)
+                recorder.start()
+                recording = true
+                recordStartedAt = System.currentTimeMillis()
+                shutterButton.isRecording = true
+                recordingIndicator.text = "● REC 00:00"
+                recordingIndicator.visibility = View.VISIBLE
+                mainHandler.post(recordTimer)
+                appendLog("Merekam video ${videoSize.width}x${videoSize.height}...")
             } catch (e: Exception) {
-                appendLog("Tentang gagal dibaca: ${e.message}")
+                appendLog("Gagal merekam: ${e.message}")
+                showStatus("Gagal merekam", 2500)
+                cleanupRecorder()
+                recordFile = null
+                recreatePreview()
             }
         }
+
+        override fun onConfigureFailed(session: CameraCaptureSession) {
+            appendLog("Sesi rekaman gagal dibuat.")
+            showStatus("Gagal merekam", 2500)
+            cleanupRecorder()
+            recordFile = null
+            recreatePreview()
+        }
+    }
+
+    private val recordTimer = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            val elapsed = ((System.currentTimeMillis() - recordStartedAt) / 1000).toInt()
+            recordingIndicator.text = String.format(Locale.US, "● REC %02d:%02d", elapsed / 60, elapsed % 60)
+            mainHandler.postDelayed(this, 500)
+        }
+    }
+
+    private fun stopRecording() {
+        if (!recording) return
+        recording = false
+        mainHandler.removeCallbacks(recordTimer)
+        shutterButton.isRecording = false
+        recordingIndicator.visibility = View.GONE
+        val file = recordFile
+        recordFile = null
+        try {
+            captureSession?.stopRepeating()
+        } catch (e: Exception) {
+            // abaikan
+        }
+        val recorder = mediaRecorder
+        mediaRecorder = null
+        var ok = false
+        try {
+            recorder?.stop()
+            ok = true
+        } catch (e: Exception) {
+            appendLog("Rekaman gagal: ${e.message}")
+        }
+        try {
+            recorder?.reset()
+        } catch (e: Exception) {
+            // abaikan
+        }
+        try {
+            recorder?.release()
+        } catch (e: Exception) {
+            // abaikan
+        }
+        if (ok && file != null && file.exists()) {
+            appendLog("Video selesai: ${file.name} (${file.length()} byte)")
+            showStatus("Video tersimpan", 1800)
+            val f = file
+            bgHandler.post {
+                val stamp = try {
+                    NativeBridge.nativeStampVideo(f.absolutePath)
+                } catch (e: Exception) {
+                    "ERR|${e.message}"
+                }
+                appendLog("Metadata kredit video: $stamp")
+                publishToGallery(f, isVideo = true)
+                mainHandler.post { refreshThumbnail() }
+            }
+        } else if (file != null && file.exists()) {
+            try {
+                file.delete()
+            } catch (e: Exception) {
+                // abaikan
+            }
+        }
+        recreatePreview()
+    }
+
+    private fun cleanupRecorder() {
+        val r = mediaRecorder
+        mediaRecorder = null
+        recording = false
+        mainHandler.removeCallbacks(recordTimer)
+        shutterButton.isRecording = false
+        recordingIndicator.visibility = View.GONE
+        try {
+            r?.reset()
+        } catch (e: Exception) {
+            // abaikan
+        }
+        try {
+            r?.release()
+        } catch (e: Exception) {
+            // abaikan
+        }
+    }
+
+    private fun recreatePreview() {
+        val camera = cameraDevice ?: return
+        if (previewSurface?.isValid == true) createPreviewSession(camera)
     }
 
     // ---------------------------------------------------------------------
-    // UI kecil
+    // Label dan status UI
     // ---------------------------------------------------------------------
 
-    private fun updateManualLabels() {
+    private fun updateAllLabels() {
+        flashLabel.text = "Flash: ${flashLabels[flashIndex]}"
+        flashIcon.setColorFilter(if (flashIndex == 0) Color.WHITE else Color.parseColor("#FFC107"))
+        aspectLabel.text = "Rasio: ${aspectLabels[aspectIndex]}"
+        val parsed = aspects[aspectIndex]
+        viewfinder.aspectRatio = if (parsed == "off") 0f else {
+            val parts = parsed.split(":")
+            val w = parts.getOrNull(0)?.toFloatOrNull() ?: 3f
+            val h = parts.getOrNull(1)?.toFloatOrNull() ?: 4f
+            if (h > 0f) w / h else 3f / 4f
+        }
+        timerLabel.text = "Timer: ${timerLabels[timerIndex]}"
+        gridLabel.text = "Grid: ${gridLabels[gridIndex]}"
+        viewfinder.gridKind = grids[gridIndex]
+        updateFilterChips()
+        updateProLabels()
+        updateSettingsRows()
+        updateModeUi()
+    }
+
+    private fun updateFilterChips() {
+        filterRow.removeAllViews()
+        for (i in filters.indices) {
+            val chip = makeChip(filterLabels[i], i == filterIndex)
+            chip.setOnClickListener {
+                filterIndex = i
+                updateFilterChips()
+                updatePreview()
+            }
+            filterRow.addView(chip)
+        }
+        val proChip = makeChip("PRO", proEnabled)
+        proChip.setOnClickListener {
+            proCheck.isChecked = !proCheck.isChecked
+        }
+        filterRow.addView(proChip)
+    }
+
+    private fun makeChip(text: String, selected: Boolean): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 12f
+        tv.setPadding(dp(14), dp(6), dp(14), dp(6))
+        tv.setTextColor(if (selected) Color.BLACK else Color.WHITE)
+        tv.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(if (selected) Color.WHITE else 0x66000000)
+            setStroke(dp(1), if (selected) Color.WHITE else 0x55FFFFFF)
+        }
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.marginEnd = dp(6)
+        tv.layoutParams = lp
+        return tv
+    }
+
+    private fun updateModeUi() {
+        val photoActive = !videoMode
+        styleMode(modePhoto, photoActive)
+        styleMode(modeVideo, !photoActive)
+        if (videoMode) {
+            shutterButton.isRecording = recording
+        } else {
+            shutterButton.isRecording = false
+        }
+    }
+
+    private fun styleMode(view: TextView, active: Boolean) {
+        view.setTextColor(if (active) Color.BLACK else Color.parseColor("#FFBBBBBB"))
+        view.background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (active) Color.WHITE else 0x26FFFFFF)
+        }
+    }
+
+    private fun updateProLabels() {
         val iso = isoSteps[isoBar.progress.coerceIn(isoSteps.indices)]
         isoLabel.text = "ISO $iso"
         shutterLabel.text = formatShutter(shutterNs())
+        val evVal = currentEv() * evStep
+        evLabel.text = String.format(Locale.US, "EV %+.1f", evVal)
+        zoomLabel.text = String.format(Locale.US, "Zoom %.1fx", currentZoom())
+        wbLabel.text = "WB: ${wbNames.getOrElse(wbIndex) { "AUTO" }}"
+        val manual = manualModeActive()
+        isoBar.isEnabled = manual
+        shutterBar.isEnabled = manual
+        evBar.isEnabled = !manual && evSupported
+    }
+
+    private fun updateSettingsRows() {
+        val size = captureSize
+        val mp = size.width.toLong() * size.height.toLong() / 1_000_000.0
+        resolutionRow.text = String.format(
+            Locale.US,
+            "Resolusi foto: %dx%d (%.0f MP)%s",
+            size.width, size.height, mp,
+            if (captureSizeOptions.size > 1) " [ketuk ganti]" else "",
+        )
+        qualityRow.text = "Kualitas JPEG: ${qualitySteps[qualityIndex]} [ketuk ganti]"
+        watermarkCheck.isChecked = watermarkEnabled
+        proCheck.isChecked = proEnabled
+    }
+
+    private fun openSettings() {
+        updateSettingsRows()
+        settingsSheet.visibility = View.VISIBLE
     }
 
     private fun shutterNs(): Long {
@@ -690,7 +1362,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun formatShutter(ns: Long): String {
         if (ns >= 1_000_000_000L) {
-            return String.format("%.1f s", ns / 1_000_000_000.0)
+            return String.format(Locale.US, "%.1f s", ns / 1_000_000_000.0)
         }
         val denom = (1_000_000_000.0 / ns.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
         return "1/$denom s"
@@ -699,8 +1371,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun seekListener(onChange: () -> Unit): SeekBar.OnSeekBarChangeListener {
         return object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                onChange()
-                if (fromUser && manualCheck.isChecked) updatePreview()
+                if (fromUser) onChange()
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -708,14 +1379,109 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun showStatus(text: String, durationMs: Long = 2000) {
+        mainHandler.post {
+            statusChip.text = text
+            statusChip.visibility = View.VISIBLE
+            statusRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable { statusChip.visibility = View.GONE }
+            statusRunnable = r
+            mainHandler.postDelayed(r, durationMs)
+        }
+    }
+
     private fun appendLog(text: String) {
         mainHandler.post {
             logText.append(text.trimEnd() + "\n")
-            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+            logScroll.post { logScroll.scrollTo(0, logText.height) }
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * density).toInt()
+
+    private fun timestampName(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    // ---------------------------------------------------------------------
+    // Thumbnail galeri
+    // ---------------------------------------------------------------------
+
+    private fun refreshThumbnail() {
+        val dir = outputDir ?: return
+        bgHandler.post {
+            val newest = dir.listFiles()?.filter { f ->
+                f.isFile && (f.extension.equals("jpg", true) || f.extension.equals("jpeg", true) ||
+                    f.extension.equals("png", true))
+            }?.maxByOrNull { it.lastModified() }
+            val bmp = newest?.let { decodeSampled(it, 160) }
+            mainHandler.post {
+                if (bmp != null) thumbView.setImageBitmap(bmp) else thumbView.setImageBitmap(null)
+            }
+        }
+    }
+
+    private fun decodeSampled(file: File, reqSize: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= reqSize || bounds.outHeight / (sample * 2) >= reqSize) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Fitur inti Rust
+    // ---------------------------------------------------------------------
+
+    private fun runSelftest() {
+        if (!busy.compareAndSet(false, true)) return
+        appendLog("Menjalankan uji sintetis (tanpa kamera)...")
+        showStatus("Menjalankan uji sintetis...", 3000)
+        bgHandler.post {
+            val report = try {
+                val dir = File(outputDir, "selftest").apply { mkdirs() }
+                NativeBridge.nativeSelftest(dir.absolutePath)
+            } catch (e: Exception) {
+                "Selftest gagal: ${e.message}"
+            }
+            busy.set(false)
+            appendLog(report)
+            mainHandler.post {
+                AlertDialog.Builder(this)
+                    .setTitle("Uji Sintetis")
+                    .setMessage(report)
+                    .setPositiveButton("Tutup", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun showNativeTextDialog(title: String, loader: () -> String) {
+        bgHandler.post {
+            val text = try {
+                loader()
+            } catch (e: Exception) {
+                "Gagal membaca: ${e.message}"
+            }
+            appendLog(text)
+            mainHandler.post {
+                AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(text)
+                    .setPositiveButton("Tutup", null)
+                    .show()
+            }
         }
     }
 
     companion object {
         private const val REQ_CAMERA = 1001
+        private const val REQ_AUDIO = 1002
     }
 }

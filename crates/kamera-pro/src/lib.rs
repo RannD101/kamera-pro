@@ -145,9 +145,11 @@ pub fn open_camera(args: &Args) -> Result<DeviceChoice, AppError> {
         "native" | "fisik" | "real" => Some(0),
         other => match other.parse::<usize>() {
             Ok(n) => Some(n),
-            Err(_) => return Err(AppError::other(format!(
+            Err(_) => {
+                return Err(AppError::other(format!(
                 "nilai --camera tidak dikenal: '{other}' (pakai nomor, 'auto', atau 'synthetic')"
-            ))),
+            )))
+            }
         },
     };
 

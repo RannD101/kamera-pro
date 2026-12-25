@@ -32,7 +32,7 @@ use jni::JNIEnv;
 use pipeline::{
     audit_credits, capture_photo, read_credit_from_file, CaptureOptions, CaptureResult,
 };
-use render::{Filter, OverlayConfig};
+use render::{crop_aspect, parse_aspect, rotate, Filter, OverlayConfig};
 
 /// Versi aplikasi Android, diambil dari `Cargo.toml` workspace.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -164,8 +164,9 @@ pub fn credit_text() -> String {
 // Pemrosesan hasil capture (inti yang benar-benar dijalankan di Android)
 // ---------------------------------------------------------------------------
 
-/// Proses JPEG hasil Camera2: decode, filter, grid opsional, watermark
-/// opsional, lalu encode ulang ke format yang diminta dengan metadata kredit.
+/// Proses JPEG hasil Camera2: decode, putar sesuai orientasi perangkat,
+/// potong ke rasio aspek, filter, grid opsional, watermark opsional, lalu
+/// encode ulang ke format yang diminta dengan metadata kredit.
 #[allow(clippy::too_many_arguments)]
 pub fn process_capture(
     data: &[u8],
@@ -176,11 +177,18 @@ pub fn process_capture(
     grid: &str,
     overlay: bool,
     watermark: bool,
+    aspect: &str,
+    rotation_degrees: u32,
 ) -> Result<CaptureResult> {
     if data.is_empty() {
         return Err(CameraError::OutOfRange("data gambar"));
     }
     let frame = decode_image(data)?;
+    let frame = rotate(&frame, rotation_degrees);
+    let frame = match parse_aspect(aspect) {
+        Some((aw, ah)) => crop_aspect(&frame, aw, ah),
+        None => frame,
+    };
     let format = ImageFormat::parse(format).unwrap_or(ImageFormat::Jpeg);
     let filter = Filter::parse(filter).unwrap_or(Filter::None);
     let grid = GridKind::parse(grid).unwrap_or(GridKind::Off);
@@ -204,6 +212,12 @@ pub fn process_capture(
     let filename = gallery::photo_filename(&ts, format.extension());
     let path = out_dir.join(filename);
     pipeline::save_capture(&frame, &path, &opts, grid)
+}
+
+/// Tambahkan metadata kredit ke file video MP4 hasil perekaman Android.
+/// Mengembalikan jumlah byte metadata yang ditambahkan.
+pub fn stamp_video_credit(path: &Path) -> Result<u64> {
+    encoder::append_credit_box(path, &credit::must_show())
 }
 
 /// Uji semua fitur inti tanpa hardware kamera, hasilnya laporan teks.
@@ -249,13 +263,23 @@ pub fn selftest(dir: &Path) -> String {
             credit: credit::must_show(),
             ..CaptureOptions::default()
         };
-        match capture_photo(&mut cam, &settings, dir, &format!("ANDROID_{}", format.name()), &opts) {
+        match capture_photo(
+            &mut cam,
+            &settings,
+            dir,
+            &format!("ANDROID_{}", format.name()),
+            &opts,
+        ) {
             Ok((res, _)) => {
                 let back = read_credit_from_file(&res.path).ok().flatten();
                 check(
                     &format!("format {}", format.name()),
                     res.bytes > 100 && back.as_deref() == Some(credit::must_show().as_str()),
-                    format!("{} ({})", res.path.display(), gallery::human_size(res.bytes)),
+                    format!(
+                        "{} ({})",
+                        res.path.display(),
+                        gallery::human_size(res.bytes)
+                    ),
                 );
             }
             Err(e) => check(&format!("format {}", format.name()), false, e.to_string()),
@@ -269,7 +293,13 @@ pub fn selftest(dir: &Path) -> String {
             credit: credit::must_show(),
             ..CaptureOptions::default()
         };
-        match capture_photo(&mut cam, &settings, dir, &format!("FILTER_{}", filter.name()), &opts) {
+        match capture_photo(
+            &mut cam,
+            &settings,
+            dir,
+            &format!("FILTER_{}", filter.name()),
+            &opts,
+        ) {
             Ok((res, _)) => check(
                 &format!("filter {}", filter.name()),
                 res.bytes > 100,
@@ -294,25 +324,48 @@ pub fn selftest(dir: &Path) -> String {
         Ok((res, _)) => check(
             "overlay + watermark",
             res.bytes > 100,
-            format!("{} ({})", res.path.display(), gallery::human_size(res.bytes)),
+            format!(
+                "{} ({})",
+                res.path.display(),
+                gallery::human_size(res.bytes)
+            ),
         ),
         Err(e) => check("overlay + watermark", false, e.to_string()),
     }
 
     // Uji alur Android penuh: JPEG masuk -> decode -> filter -> encode + kredit.
-    match encoder::encode_image(&cam.capture_frame().unwrap_or(Frame::filled(16, 16, [0, 0, 0, 255])), ImageFormat::Jpeg, 90) {
-        Ok(jpeg) => match process_capture(&jpeg, dir, "jpeg", 92, "mono", "thirds", true, true) {
+    match encoder::encode_image(
+        &cam.capture_frame()
+            .unwrap_or(Frame::filled(16, 16, [0, 0, 0, 255])),
+        ImageFormat::Jpeg,
+        90,
+    ) {
+        Ok(jpeg) => match process_capture(
+            &jpeg, dir, "jpeg", 92, "mono", "thirds", true, true, "3:4", 90,
+        ) {
             Ok(res) => {
                 let back = read_credit_from_file(&res.path).ok().flatten();
                 check(
                     "alur android (jpeg -> proses -> simpan)",
                     res.bytes > 100 && back.as_deref() == Some(credit::must_show().as_str()),
-                    format!("{} ({})", res.path.display(), gallery::human_size(res.bytes)),
+                    format!(
+                        "{} ({})",
+                        res.path.display(),
+                        gallery::human_size(res.bytes)
+                    ),
                 );
             }
-            Err(e) => check("alur android (jpeg -> proses -> simpan)", false, e.to_string()),
+            Err(e) => check(
+                "alur android (jpeg -> proses -> simpan)",
+                false,
+                e.to_string(),
+            ),
         },
-        Err(e) => check("alur android (jpeg -> proses -> simpan)", false, e.to_string()),
+        Err(e) => check(
+            "alur android (jpeg -> proses -> simpan)",
+            false,
+            e.to_string(),
+        ),
     }
 
     format!(
@@ -372,9 +425,7 @@ fn jstr(env: &mut JNIEnv, s: &JString) -> String {
     if s.as_raw().is_null() {
         return String::new();
     }
-    env.get_string(s)
-        .map(|js| js.into())
-        .unwrap_or_default()
+    env.get_string(s).map(|js| js.into()).unwrap_or_default()
 }
 
 fn jret(env: &mut JNIEnv, text: &str) -> jstring {
@@ -420,6 +471,8 @@ pub extern "system" fn Java_com_rannd_kamerapro_NativeBridge_nativeProcessCaptur
     grid: JString,
     overlay: jboolean,
     watermark: jboolean,
+    aspect: JString,
+    rotation: jint,
 ) -> jstring {
     let bytes = match env.convert_byte_array(&data) {
         Ok(b) => b,
@@ -431,6 +484,8 @@ pub extern "system" fn Java_com_rannd_kamerapro_NativeBridge_nativeProcessCaptur
     let format_s = jstr(&mut env, &format);
     let filter_s = jstr(&mut env, &filter);
     let grid_s = jstr(&mut env, &grid);
+    let aspect_s = jstr(&mut env, &aspect);
+    let rotation = rotation.clamp(0, 359) as u32;
 
     let res = process_capture(
         &bytes,
@@ -441,6 +496,8 @@ pub extern "system" fn Java_com_rannd_kamerapro_NativeBridge_nativeProcessCaptur
         &grid_s,
         overlay != 0,
         watermark != 0,
+        &aspect_s,
+        rotation,
     );
     match res {
         Ok(r) => {
@@ -457,10 +514,27 @@ pub extern "system" fn Java_com_rannd_kamerapro_NativeBridge_nativeProcessCaptur
                     r.width,
                     r.height,
                     r.bytes,
-                    if verified { "kredit-ok" } else { "kredit-gagal" }
+                    if verified {
+                        "kredit-ok"
+                    } else {
+                        "kredit-gagal"
+                    }
                 ),
             )
         }
+        Err(e) => jret(&mut env, &format!("ERR|{e}")),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_rannd_kamerapro_NativeBridge_nativeStampVideo(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jstring {
+    let path = jstr(&mut env, &path);
+    match stamp_video_credit(Path::new(&path)) {
+        Ok(bytes) => jret(&mut env, &format!("OK|{bytes}")),
         Err(e) => jret(&mut env, &format!("ERR|{e}")),
     }
 }
@@ -537,8 +611,12 @@ mod tests {
     fn process_capture_decodes_filters_marks_and_embeds_credit() {
         let dir = tmp_dir("proses");
         let mut src = TestPatternCamera::new().with_size(96, 64);
-        let jpeg = encoder::encode_image(&src.capture_frame().unwrap(), ImageFormat::Jpeg, 90).unwrap();
-        let res = process_capture(&jpeg, &dir, "jpeg", 92, "vivid", "thirds", true, true).unwrap();
+        let jpeg =
+            encoder::encode_image(&src.capture_frame().unwrap(), ImageFormat::Jpeg, 90).unwrap();
+        let res = process_capture(
+            &jpeg, &dir, "jpeg", 92, "vivid", "thirds", true, true, "off", 0,
+        )
+        .unwrap();
         assert_eq!(res.width, 96);
         assert_eq!(res.height, 64);
         assert!(res.bytes > 100);
@@ -547,16 +625,36 @@ mod tests {
             Some(credit::must_show().as_str())
         );
         let bytes = std::fs::read(&res.path).unwrap();
-        assert_eq!(encoder::read_credit(&bytes).as_deref(), Some(credit::must_show().as_str()));
+        assert_eq!(
+            encoder::read_credit(&bytes).as_deref(),
+            Some(credit::must_show().as_str())
+        );
 
-        let png = process_capture(&jpeg, &dir, "png", 80, "mono", "golden", true, false).unwrap();
+        let png = process_capture(
+            &jpeg, &dir, "png", 80, "mono", "golden", true, false, "off", 0,
+        )
+        .unwrap();
         assert!(png.path.to_string_lossy().ends_with(".png"));
         assert_eq!(
             read_credit_from_file(&png.path).unwrap().as_deref(),
             Some(credit::must_show().as_str())
         );
-        assert!(process_capture(&[], &dir, "jpeg", 90, "none", "off", false, false).is_err());
-        assert!(process_capture(b"bukan jpeg", &dir, "jpeg", 90, "none", "off", false, false).is_err());
+        assert!(
+            process_capture(&[], &dir, "jpeg", 90, "none", "off", false, false, "off", 0).is_err()
+        );
+        assert!(process_capture(
+            b"bukan jpeg",
+            &dir,
+            "jpeg",
+            90,
+            "none",
+            "off",
+            false,
+            false,
+            "off",
+            0
+        )
+        .is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -576,13 +674,66 @@ mod tests {
     fn gallery_and_verify_report_credit_status() {
         let dir = tmp_dir("galeri");
         let mut src = TestPatternCamera::new().with_size(48, 32);
-        let jpeg = encoder::encode_image(&src.capture_frame().unwrap(), ImageFormat::Jpeg, 85).unwrap();
-        let res = process_capture(&jpeg, &dir, "jpeg", 85, "none", "off", false, false).unwrap();
+        let jpeg =
+            encoder::encode_image(&src.capture_frame().unwrap(), ImageFormat::Jpeg, 85).unwrap();
+        let res = process_capture(
+            &jpeg, &dir, "jpeg", 85, "none", "off", false, false, "off", 0,
+        )
+        .unwrap();
         let listing = gallery_text(&dir);
         assert!(listing.contains("GALERI KAMERA PRO"), "{listing}");
         assert!(listing.contains("kredit OK"), "{listing}");
         let check = verify_file(&res.path);
         assert!(check.starts_with("KREDIT OK"), "{check}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn process_capture_applies_rotation_and_aspect_ratio() {
+        let dir = tmp_dir("rasio");
+        let mut src = TestPatternCamera::new().with_size(96, 64);
+        let jpeg =
+            encoder::encode_image(&src.capture_frame().unwrap(), ImageFormat::Jpeg, 90).unwrap();
+        // 96x64 diputar 90 -> 64x96, rasio 3:4 -> 64x85.
+        let res = process_capture(
+            &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "3:4", 90,
+        )
+        .unwrap();
+        assert_eq!((res.width, res.height), (64, 85));
+        // Tanpa rotasi dan tanpa rasio: ukuran asli.
+        let full = process_capture(
+            &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "off", 0,
+        )
+        .unwrap();
+        assert_eq!((full.width, full.height), (96, 64));
+        // Rasio 1:1 dari 96x64 -> 64x64.
+        let sq = process_capture(
+            &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "1:1", 0,
+        )
+        .unwrap();
+        assert_eq!((sq.width, sq.height), (64, 64));
+        // Rotasi 180 tidak menukar ukuran.
+        let flip = process_capture(
+            &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "off", 180,
+        )
+        .unwrap();
+        assert_eq!((flip.width, flip.height), (96, 64));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stamp_video_credit_embeds_readable_credit() {
+        let dir = tmp_dir("video");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("klip.mp4");
+        std::fs::write(&path, b"\x00\x00\x00\x10ftypisom\x00\x00\x00\x00").unwrap();
+        let added = stamp_video_credit(&path).unwrap();
+        assert!(added > 20);
+        assert_eq!(
+            read_credit_from_file(&path).unwrap().as_deref(),
+            Some(credit::must_show().as_str())
+        );
+        assert!(verify_file(&path).starts_with("KREDIT OK"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

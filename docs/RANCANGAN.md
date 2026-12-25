@@ -357,40 +357,70 @@ Setiap output teks diakhiri kredit pembuat sebagai baris terakhir.
 
 Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
 
-1. **Kotlin (UI + Camera2)**: `MainActivity.kt`, `GridOverlayView.kt`, `NativeBridge.kt`.
+1. **Kotlin (UI + Camera2)**: `MainActivity.kt`, `PreviewView.kt`,
+   `ViewfinderView.kt`, `ShutterButton.kt`, `GalleryActivity.kt`, `NativeBridge.kt`.
    - Izin `CAMERA` diminta saat aplikasi dibuka. Bila ditolak, kamera tidak dibuka
-     tetapi tombol Uji Sintetis, Galeri, dan Kredit tetap berfungsi.
-   - Kamera dibuka lewat `CameraManager.openCamera`, preview `SurfaceView` +
-     `SurfaceHolder`, capture `ImageReader` JPEG. `CameraCharacteristics` dibaca untuk
+     tetapi Uji Sintetis, Galeri, dan Kredit tetap berfungsi. Izin `RECORD_AUDIO`
+     diminta saat pertama kali mode video dipilih; bila ditolak, video direkam
+     tanpa suara.
+   - Kamera dibuka lewat `CameraManager.openCamera`, preview `PreviewView`
+     (turunan `SurfaceView` yang menjaga rasio preview), overlay `ViewfinderView`,
+     capture `ImageReader` JPEG. `CameraCharacteristics` dibaca untuk
      `SENSOR_INFO_SENSITIVITY_RANGE`, `SENSOR_INFO_EXPOSURE_TIME_RANGE`,
-     `CONTROL_AE_AVAILABLE_MODES`, `INFO_SUPPORTED_HARDWARE_LEVEL`,
+     `CONTROL_AE_AVAILABLE_MODES`, `CONTROL_AWB_AVAILABLE_MODES`,
+     `CONTROL_AE_COMPENSATION_RANGE`, `INFO_SUPPORTED_HARDWARE_LEVEL`,
      `FLASH_INFO_AVAILABLE`, `SCALER_STREAM_CONFIGURATION_MAP`,
+     `SCALER_AVAILABLE_MAX_DIGITAL_ZOOM`, `SENSOR_INFO_ACTIVE_ARRAY_SIZE`,
      `LENS_INFO_AVAILABLE_FOCAL_LENGTHS`, `SENSOR_ORIENTATION`, dan `LENS_FACING`.
-   - Ukuran capture dipilih paling besar sampai 8 MP dari daftar JPEG perangkat
-     (aman memori untuk perangkat kelas bawah). Ukuran preview dicari yang rasio
-     aspeknya paling dekat dengan layar, maksimal 1920 px.
-   - Kontrol manual hanya diaktifkan bila perangkat mendukung: `CONTROL_AE_MODE_OFF`
-     tersedia, punya rentang ISO dan exposure, dan hardware level bukan LEGACY.
-     Nilai ISO diambil dari daftar 100..3200 lalu dijepit ke rentang perangkat;
-     shutter dihitung logaritmik dari rentang exposure perangkat.
-   - Flash otomatis hanya ditampilkan bila `FLASH_INFO_AVAILABLE` true.
-   - Tombol ganti lensa hanya berpindah bila lensa tujuan ada.
-   - Grid preview (thirds, golden, square) digambar `GridOverlayView` di atas preview.
+   - Resolusi foto dapat dipilih dari pengaturan (hingga 6 ukuran JPEG perangkat,
+     dibatasi 8 MP agar aman memori di HP kelas bawah). Ukuran preview dicari yang
+     rasionya paling dekat dengan layar, maksimal 1920 px. Ukuran video dibatasi
+     sampai 1280x720.
+   - `ViewfinderView` menggambar mask gelap di luar rasio foto yang dipilih, garis
+     grid (sepertiga, golden ratio, kotak), bingkai sudut, dan animasi cincin fokus.
+     Rasio yang tersedia: 3:4, 1:1, 16:9, 4:3, 9:16, dan Penuh.
+   - Kontrol yang tidak didukung hardware disembunyikan:
+     - Flash hanya tampil bila `FLASH_INFO_AVAILABLE` true (Off, Auto, Torch).
+     - EV hanya tampil bila `CONTROL_AE_COMPENSATION_RANGE` punya rentang.
+     - ISO dan shutter manual hanya tampil bila `CONTROL_AE_MODE_OFF` tersedia,
+       ada rentang ISO dan exposure, dan hardware level bukan LEGACY.
+     - White balance hanya tampil bila ada lebih dari satu `CONTROL_AWB_MODE`.
+     - Zoom digital hanya tampil bila `SCALER_AVAILABLE_MAX_DIGITAL_ZOOM` > 1.
+     - Tombol ganti lensa hanya aktif bila lensa tujuan ada.
+   - UI kamera: chip filter (Normal, Mono, Sepia, Vivid, Cool, Warm, Negative)
+     dan chip PRO, mode Foto/Video, timer 3/10 detik dengan hitung mundur, tap to
+     focus, pinch zoom, tombol rana (`ShutterButton`), thumbnail foto terbaru,
+     status chip sementara, indikator REC, dan lembar Pengaturan (resolusi,
+     kualitas JPEG, panel PRO, manual ISO/shutter, watermark, Uji Sintetis,
+     Kredit, Tentang, log diagnostik).
+   - Tombol rana menjalankan foto (`takePhoto`) atau video (`MediaRecorder`
+     MPEG-4 H.264 + AAC dengan `TEMPLATE_RECORD`, lalu `stop` dan metadata kredit
+     ditempel). Saat merekam, `captureSession` diganti ke sesi rekaman lalu
+     dikembalikan ke sesi preview setelah selesai.
+   - Galeri (`GalleryActivity`) menampilkan grid 3 kolom foto dan video, pratinjau
+     layar penuh, info ukuran/tanggal, Verifikasi Kredit (lewat inti Rust), dan Hapus.
 2. **Rust (`kamera-android`)**: `platforms/android/src/lib.rs`, dikompilasi menjadi
    `libkamera_android.so` untuk `arm64-v8a`, `armeabi-v7a`, dan `x86_64`.
    - `Java_com_rannd_kamerapro_NativeBridge_nativeVersion/About/Credit`: teks versi,
      info aplikasi, kredit terenkripsi + verifikasi SHA-256.
-   - `..._nativeProcessCapture(data, outDir, format, quality, filter, grid, overlay, watermark)`:
-     decode JPEG Camera2 (`encoder::decode_image`), terapkan filter/grid/watermark,
-     encode ulang dengan metadata kredit, simpan ke `outDir` dengan nama unik.
-     Mengembalikan `OK|<path>|<lebar>x<tinggi>|<byte>|<status kredit>` atau `ERR|<pesan>`.
+   - `..._nativeProcessCapture(data, outDir, format, quality, filter, grid, overlay,
+     watermark, aspect, rotation)`: decode JPEG Camera2 (`encoder::decode_image`),
+     putar sesuai `rotation` (`render::rotate`), potong ke rasio `aspect`
+     (`render::crop_aspect`), terapkan filter/grid/watermark, encode ulang dengan
+     metadata kredit, simpan ke `outDir` dengan nama unik. Mengembalikan
+     `OK|<path>|<lebar>x<tinggi>|<byte>|<status kredit>` atau `ERR|<pesan>`.
+   - `..._nativeStampVideo(path)`: menambahkan kotak MP4 `KMPR` berisi metadata
+     kredit di akhir file video (`encoder::append_credit_box`), lalu mengembalikan
+     `OK|<byte>` atau `ERR|<pesan>`.
    - `..._nativeSelftest(outDir)`: menjalankan `selftest` inti (4 format gambar,
-     7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust) dan
-     mengembalikan laporan lulus/gagal.
+     7 filter, overlay + watermark, alur JPEG masuk lalu diproses Rust dengan
+     rotasi + potong rasio, dan metadata kredit video) dan mengembalikan laporan
+     lulus/gagal.
    - `..._nativeGallery(outDir)` dan `..._nativeVerifyFile(path)`: daftar galeri +
      status kredit, verifikasi kredit satu file.
    - File hasil disimpan di `getExternalFilesDir(PICTURES)/KameraPro`, lalu disalin ke
-     `Pictures/KameraPro` lewat MediaStore (Android 10+) atau MediaScanner (Android 7-9).
+     `Pictures/KameraPro` (foto) atau `Movies/KameraPro` (video) lewat MediaStore
+     (Android 10+) atau MediaScanner (Android 7-9).
 
 Konfigurasi build: AGP 8.7.3, Kotlin 2.0.21, compileSdk/targetSdk 35, minSdk 24,
 tanpa dependensi AndroidX (hanya platform API), `build-apk.sh` mengotomatiskan
@@ -454,10 +484,11 @@ Menghapus kredit berarti melanggar lisensi.
 
 ## 13. Pengujian
 
-- `cargo test --workspace`: 97 unit test di semua crate.
+- `cargo test --workspace`: 103 unit test di semua crate.
   Menguji HAL, mode/setting/preset, adaptasi kapabilitas, render (filter,
-  grid, zebra, peaking, histogram, teks, watermark, resize), encode/decode gambar
-  dan video (termasuk metadata kredit), pipeline (foto, burst, timelapse,
+  grid, zebra, peaking, histogram, teks, watermark, resize, rotasi, potong
+  rasio), encode/decode gambar dan video (termasuk metadata kredit dan kotak
+  `KMPR`), pipeline (foto, burst, timelapse,
   bracketing, video, timestamp unik), galeri, UI, backend native
   (`enumerate` tidak pernah panic), jembatan JNI Android (pemrosesan JPEG,
   selftest, galeri, verifikasi kredit), dan CLI (parser argumen, semua perintah,

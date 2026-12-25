@@ -189,6 +189,28 @@ pub fn metadata_line(credit: &str) -> String {
     format!("{METADATA_KEY}: {credit}")
 }
 
+/// Tambahkan kotak MP4 `KMPR` berisi metadata kredit di akhir file video.
+/// Pemutar MP4 mengabaikan kotak tak dikenal, sedangkan [`read_credit`]
+/// menemukannya karena memindai bagian akhir file. Mengembalikan jumlah
+/// byte yang ditambahkan.
+pub fn append_credit_box(path: &Path, credit: &str) -> Result<u64> {
+    let line = metadata_line(credit);
+    let payload = line.as_bytes();
+    let box_len = payload.len() + 9;
+    if box_len > u32::MAX as usize {
+        return Err(CameraError::OutOfRange("teks kredit"));
+    }
+    let mut box_bytes = Vec::with_capacity(box_len);
+    box_bytes.extend_from_slice(&(box_len as u32).to_be_bytes());
+    box_bytes.extend_from_slice(b"KMPR");
+    box_bytes.extend_from_slice(payload);
+    box_bytes.push(b'\n');
+    let mut f = fs::OpenOptions::new().append(true).open(path)?;
+    f.write_all(&box_bytes)?;
+    f.flush()?;
+    Ok(box_bytes.len() as u64)
+}
+
 /// Taman metadata kredit ke bytes gambar.
 /// - JPEG: COM segment (0xFFFE) tepat setelah SOI
 /// - PNG: chunk `tEXt` setelah IHDR
@@ -1179,5 +1201,43 @@ mod tests {
         }
         assert!(decode_image(&[]).is_err());
         assert!(decode_image(b"bukan gambar").is_err());
+    }
+
+    #[test]
+    fn append_credit_box_is_readable_and_ignored_by_mp4_length() {
+        let dir = tmp_dir("kredit-box");
+        let path = dir.join("klip.mp4");
+        // Simulasi file video: kotak ftyp + mdat.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&16u32.to_be_bytes());
+        bytes.extend_from_slice(b"ftypisom\x00\x00\x00\x00");
+        bytes.extend_from_slice(&12u32.to_be_bytes());
+        bytes.extend_from_slice(b"mdatdata");
+        let before_len = bytes.len();
+        fs::write(&path, &bytes).unwrap();
+
+        let credit = "Kamera Pro - dibuat oleh Rann (github.com/RannD101)";
+        let added = append_credit_box(&path, credit).unwrap();
+        assert!(added > 20);
+
+        let after = fs::read(&path).unwrap();
+        assert_eq!(after.len(), before_len + added as usize);
+        assert_eq!(&after[..before_len], &bytes[..]);
+        // Kotak diawali ukuran big-endian lalu jenis "KMPR".
+        let box_len = u32::from_be_bytes([
+            after[before_len],
+            after[before_len + 1],
+            after[before_len + 2],
+            after[before_len + 3],
+        ]) as usize;
+        assert_eq!(box_len, added as usize);
+        assert_eq!(&after[before_len + 4..before_len + 8], b"KMPR");
+        // read_credit menemukan kredit di akhir file.
+        assert_eq!(read_credit(&after).as_deref(), Some(credit));
+        // Kredit lama tetap terbaca bila ada dua kotak (kredit pertama diambil).
+        append_credit_box(&path, credit).unwrap();
+        let twice = fs::read(&path).unwrap();
+        assert_eq!(read_credit(&twice).as_deref(), Some(credit));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

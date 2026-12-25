@@ -430,6 +430,146 @@ pub fn resize_nearest(frame: &Frame, width: u32, height: u32) -> Frame {
     out
 }
 
+/// Putar frame 90 derajat searah jarum jam (lebar dan tinggi bertukar).
+pub fn rotate_90_cw(frame: &Frame) -> Frame {
+    if !frame.is_valid() {
+        return frame.clone();
+    }
+    let mut out = Frame {
+        width: frame.height,
+        height: frame.width,
+        pixels: vec![0u8; frame.pixels.len()],
+    };
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            out.set_pixel(frame.height - 1 - y, x, frame.pixel(x, y));
+        }
+    }
+    out
+}
+
+/// Putar frame 180 derajat.
+pub fn rotate_180(frame: &Frame) -> Frame {
+    if !frame.is_valid() {
+        return frame.clone();
+    }
+    let mut out = Frame {
+        width: frame.width,
+        height: frame.height,
+        pixels: vec![0u8; frame.pixels.len()],
+    };
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            out.set_pixel(frame.width - 1 - x, frame.height - 1 - y, frame.pixel(x, y));
+        }
+    }
+    out
+}
+
+/// Putar frame 270 derajat searah jarum jam (90 derajat berlawanan arah jarum jam).
+pub fn rotate_270_cw(frame: &Frame) -> Frame {
+    if !frame.is_valid() {
+        return frame.clone();
+    }
+    let mut out = Frame {
+        width: frame.height,
+        height: frame.width,
+        pixels: vec![0u8; frame.pixels.len()],
+    };
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            out.set_pixel(y, frame.width - 1 - x, frame.pixel(x, y));
+        }
+    }
+    out
+}
+
+/// Putar frame sesuai derajat kelipatan 90 (0, 90, 180, 270).
+/// Nilai lain dianggap 0 (tidak diputar).
+pub fn rotate(frame: &Frame, degrees: u32) -> Frame {
+    match degrees % 360 {
+        90 => rotate_90_cw(frame),
+        180 => rotate_180(frame),
+        270 => rotate_270_cw(frame),
+        _ => frame.clone(),
+    }
+}
+
+/// Potong frame di tengah mengikuti rasio aspek `aspect_w : aspect_h`.
+/// Frame yang sudah sesuai rasio dikembalikan apa adanya (salinan).
+pub fn crop_aspect(frame: &Frame, aspect_w: u32, aspect_h: u32) -> Frame {
+    if !frame.is_valid() || aspect_w == 0 || aspect_h == 0 {
+        return frame.clone();
+    }
+    let target = aspect_w as f64 / aspect_h as f64;
+    let current = frame.width as f64 / frame.height as f64;
+    let (new_w, new_h) = if current > target {
+        // frame terlalu lebar: potong kiri-kanan
+        let w = ((frame.height as f64 * target).round() as u32).clamp(1, frame.width);
+        (w, frame.height)
+    } else {
+        // frame terlalu tinggi: potong atas-bawah
+        let h = ((frame.width as f64 / target).round() as u32).clamp(1, frame.height);
+        (frame.width, h)
+    };
+    if new_w == frame.width && new_h == frame.height {
+        return frame.clone();
+    }
+    let left = (frame.width - new_w) / 2;
+    let top = (frame.height - new_h) / 2;
+    let row_bytes = new_w as usize * 4;
+    let mut pixels = Vec::with_capacity(row_bytes * new_h as usize);
+    for y in 0..new_h {
+        let start = ((top + y) as usize * frame.width as usize + left as usize) * 4;
+        pixels.extend_from_slice(&frame.pixels[start..start + row_bytes]);
+    }
+    Frame {
+        width: new_w,
+        height: new_h,
+        pixels,
+    }
+}
+
+/// Baca label rasio aspek `"W:H"` (mis. `"3:4"`). `None` bila label
+/// kosong, `"off"`, `"full"`, atau tidak valid.
+pub fn parse_aspect(label: &str) -> Option<(u32, u32)> {
+    let label = label.trim();
+    if label.is_empty() || label.eq_ignore_ascii_case("off") || label.eq_ignore_ascii_case("full") {
+        return None;
+    }
+    let (w, h) = label.split_once(':')?;
+    let w: u32 = w.trim().parse().ok()?;
+    let h: u32 = h.trim().parse().ok()?;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    Some((w, h))
+}
+
+/// Ukuran frame setelah diputar dan dipotong ke rasio aspek tertentu.
+/// Dipakai untuk menampilkan ukuran hasil sebelum capture.
+pub fn oriented_size(width: u32, height: u32, rotation: u32, aspect: &str) -> (u32, u32) {
+    let (w, h) = if rotation % 180 == 90 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    match parse_aspect(aspect) {
+        Some((aw, ah)) => {
+            let target = aw as f64 / ah as f64;
+            let current = w as f64 / h as f64;
+            if current > target {
+                let nw = ((h as f64 * target).round() as u32).clamp(1, w);
+                (nw, h)
+            } else {
+                let nh = ((w as f64 / target).round() as u32).clamp(1, h);
+                (w, nh)
+            }
+        }
+        None => (w, h),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Teks & watermark
 // ---------------------------------------------------------------------------
@@ -748,5 +888,93 @@ mod tests {
         let stats = apply_overlays(&mut f, &cfg, GridKind::RuleOfThirds);
         assert_eq!(f, before);
         assert!(stats.clipped_percent >= 0.0);
+    }
+
+    #[test]
+    fn rotate_maps_corners_and_swaps_dimensions() {
+        // Frame 3x2: pojok kiri atas merah, pojok kanan atas hijau,
+        // pojok kiri bawah biru, pojok kanan bawah putih.
+        let mut f = Frame::filled(3, 2, [0, 0, 0, 255]);
+        f.set_pixel(0, 0, [255, 0, 0, 255]);
+        f.set_pixel(2, 0, [0, 255, 0, 255]);
+        f.set_pixel(0, 1, [0, 0, 255, 255]);
+        f.set_pixel(2, 1, [255, 255, 255, 255]);
+
+        // 90 derajat searah jarum jam: (0,0) -> (height-1, 0) = (1, 0).
+        let r90 = rotate(&f, 90);
+        assert_eq!((r90.width, r90.height), (2, 3));
+        assert_eq!(r90.pixel(1, 0), [255, 0, 0, 255]);
+        assert_eq!(r90.pixel(1, 2), [0, 255, 0, 255]);
+        assert_eq!(r90.pixel(0, 0), [0, 0, 255, 255]);
+        assert_eq!(r90.pixel(0, 2), [255, 255, 255, 255]);
+
+        // 180 derajat: pojok kiri atas pindah ke kanan bawah.
+        let r180 = rotate(&f, 180);
+        assert_eq!((r180.width, r180.height), (3, 2));
+        assert_eq!(r180.pixel(2, 1), [255, 0, 0, 255]);
+        assert_eq!(r180.pixel(0, 0), [255, 255, 255, 255]);
+
+        // 270 derajat: (0,0) -> (0, width-1) = (0, 2).
+        let r270 = rotate(&f, 270);
+        assert_eq!((r270.width, r270.height), (2, 3));
+        assert_eq!(r270.pixel(0, 2), [255, 0, 0, 255]);
+        assert_eq!(r270.pixel(0, 0), [0, 255, 0, 255]);
+
+        // 0 dan 360 tidak mengubah apa pun.
+        assert_eq!(rotate(&f, 0), f);
+        assert_eq!(rotate(&f, 360), f);
+        // Empat kali 90 kembali ke asal.
+        assert_eq!(rotate(&rotate(&rotate(&rotate(&f, 90), 90), 90), 90), f);
+    }
+
+    #[test]
+    fn crop_aspect_centers_and_keeps_requested_ratio() {
+        let mut f = Frame::filled(8, 6, [10, 20, 30, 255]);
+        // tandai baris paling atas dan kolom 1 (yang menjadi kolom kiri setelah potong)
+        for x in 0..8 {
+            f.set_pixel(x, 0, [255, 0, 0, 255]);
+        }
+        for y in 0..6 {
+            f.set_pixel(1, y, [0, 255, 0, 255]);
+        }
+        // 1:1 dari 8x6 -> 6x6, potong kiri-kanan 1 piksel.
+        let sq = crop_aspect(&f, 1, 1);
+        assert_eq!((sq.width, sq.height), (6, 6));
+        // kolom kiri hasil adalah kolom 1 asli (hijau di baris 2)
+        assert_eq!(sq.pixel(0, 2), [0, 255, 0, 255]);
+        // baris atas hasil adalah baris 0 asli mulai kolom 1 (merah)
+        assert_eq!(sq.pixel(2, 0), [255, 0, 0, 255]);
+
+        // 3:4 dari 8x6 (lebar) -> lebar 4.5 dibulatkan 5, tinggi 6.
+        let portrait = crop_aspect(&f, 3, 4);
+        assert_eq!((portrait.width, portrait.height), (5, 6));
+
+        // 4:3 dari 8x6 sudah sesuai -> salinan identik.
+        assert_eq!(crop_aspect(&f, 4, 3), f);
+
+        // 9:16 dari 8x6 -> tinggi 8*16/9 = 14 -> dijepit ke 6? tidak:
+        // 8/6 = 1.333 < 0.5625? salah, 1.333 > 0.5625 -> potong lebar:
+        // 6 * 9 / 16 = 3.375 -> 3, jadi 3x6.
+        let tall = crop_aspect(&f, 9, 16);
+        assert_eq!((tall.width, tall.height), (3, 6));
+
+        // Label tidak valid atau off -> frame apa adanya.
+        assert_eq!(parse_aspect("off"), None);
+        assert_eq!(parse_aspect("full"), None);
+        assert_eq!(parse_aspect(""), None);
+        assert_eq!(parse_aspect("abc"), None);
+        assert_eq!(parse_aspect("0:4"), None);
+        assert_eq!(parse_aspect(" 3 : 4 "), Some((3, 4)));
+    }
+
+    #[test]
+    fn oriented_size_matches_rotate_then_crop() {
+        // Sensor 4000x3000 (4:3), diputar 90 -> 3000x4000 (3:4).
+        assert_eq!(oriented_size(4000, 3000, 90, "3:4"), (3000, 4000));
+        assert_eq!(oriented_size(4000, 3000, 90, "9:16"), (2250, 4000));
+        assert_eq!(oriented_size(4000, 3000, 90, "1:1"), (3000, 3000));
+        assert_eq!(oriented_size(4000, 3000, 90, "4:3"), (3000, 2250));
+        assert_eq!(oriented_size(4000, 3000, 90, "off"), (3000, 4000));
+        assert_eq!(oriented_size(4000, 3000, 0, "4:3"), (4000, 3000));
     }
 }

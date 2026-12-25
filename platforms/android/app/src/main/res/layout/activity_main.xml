@@ -1,137 +1,277 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#FF000000">
+    android:background="#FF000000"
+    android:keepScreenOn="true">
 
-    <FrameLayout
+    <!-- Preview kamera (menjaga rasio preview) -->
+    <com.rannd.kamerapro.PreviewView
+        android:id="@+id/preview"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="match_parent"
+        android:layout_gravity="center" />
 
-        <SurfaceView
-            android:id="@+id/preview"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <com.rannd.kamerapro.GridOverlayView
-            android:id="@+id/gridOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:background="#99000000"
-            android:padding="8dp"
-            android:textColor="#FFFFFFFF"
-            android:textSize="12sp" />
-    </FrameLayout>
-
-    <ScrollView
-        android:id="@+id/logScroll"
+    <!-- Mask rasio, grid, bingkai, dan fokus -->
+    <com.rannd.kamerapro.ViewfinderView
+        android:id="@+id/viewfinder"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#FF101010">
+        android:layout_height="match_parent" />
+
+    <!-- Bar atas: flash, rasio, timer, grid, pengaturan -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_grad_top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="14dp">
 
         <LinearLayout
+            android:id="@+id/flashControl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/flashIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Flash"
+                android:src="@drawable/ic_flash" />
+
+            <TextView
+                android:id="@+id/flashLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Flash: Off"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/aspectControl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/aspectIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Rasio"
+                android:src="@drawable/ic_aspect" />
+
+            <TextView
+                android:id="@+id/aspectLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Rasio: 3:4"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/timerControl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/timerIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Timer"
+                android:src="@drawable/ic_timer" />
+
+            <TextView
+                android:id="@+id/timerLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Timer: Off"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/gridControl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/gridIcon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Grid"
+                android:src="@drawable/ic_grid" />
+
+            <TextView
+                android:id="@+id/gridLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Grid: Off"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/settingsButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Pengaturan"
+            android:padding="10dp"
+            android:src="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <!-- Pesan sementara -->
+    <TextView
+        android:id="@+id/statusChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/bg_chip_dark"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:text=""
+        android:textColor="#FFFFFFFF"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- Indikator rekaman video -->
+    <TextView
+        android:id="@+id/recordingIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="74dp"
+        android:background="@drawable/bg_rec"
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="4dp"
+        android:text="● REC 00:00"
+        android:textColor="#FFFF5252"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Hitung mundur timer -->
+    <TextView
+        android:id="@+id/countdownText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:shadowColor="#FF000000"
+        android:shadowDx="2"
+        android:shadowDy="2"
+        android:shadowRadius="8"
+        android:text="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="96sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Bar bawah -->
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_grad_bottom"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="10dp">
+
+        <!-- Baris chip filter + PRO -->
+        <HorizontalScrollView
+            android:id="@+id/filterScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/filterRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- Panel PRO: EV, ISO, shutter, WB, zoom -->
+        <LinearLayout
+            android:id="@+id/proPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="10dp">
+            android:visibility="gone">
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/captureButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="2"
-                    android:text="Ambil Foto" />
-
-                <Button
-                    android:id="@+id/switchButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Ganti Lensa" />
-            </LinearLayout>
-
-            <LinearLayout
+                android:id="@+id/evRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:id="@+id/evLabel"
+                    android:layout_width="96dp"
                     android:layout_height="wrap_content"
-                    android:text="Filter:"
-                    android:textColor="#FFDDDDDD" />
+                    android:text="EV +0.0"
+                    android:textColor="#FFDDDDDD"
+                    android:textSize="12sp" />
 
-                <Spinner
-                    android:id="@+id/filterSpinner"
+                <SeekBar
+                    android:id="@+id/evBar"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Grid:"
-                    android:textColor="#FFDDDDDD" />
-
-                <Spinner
-                    android:id="@+id/gridSpinner"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1" />
+                    android:layout_weight="1"
+                    android:max="40"
+                    android:progress="20" />
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <CheckBox
-                    android:id="@+id/overlayCheck"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Grid"
-                    android:textColor="#FFDDDDDD" />
-
-                <CheckBox
-                    android:id="@+id/watermarkCheck"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Watermark"
-                    android:textColor="#FFDDDDDD" />
-
-                <CheckBox
-                    android:id="@+id/manualCheck"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Manual"
-                    android:textColor="#FFDDDDDD" />
-
-                <CheckBox
-                    android:id="@+id/flashCheck"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Flash"
-                    android:textColor="#FFDDDDDD" />
-            </LinearLayout>
-
-            <LinearLayout
+                android:id="@+id/isoRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -139,10 +279,11 @@
 
                 <TextView
                     android:id="@+id/isoLabel"
-                    android:layout_width="86dp"
+                    android:layout_width="96dp"
                     android:layout_height="wrap_content"
-                    android:text="ISO"
-                    android:textColor="#FFDDDDDD" />
+                    android:text="ISO 100"
+                    android:textColor="#FFDDDDDD"
+                    android:textSize="12sp" />
 
                 <SeekBar
                     android:id="@+id/isoBar"
@@ -153,6 +294,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/shutterRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -160,10 +302,11 @@
 
                 <TextView
                     android:id="@+id/shutterLabel"
-                    android:layout_width="86dp"
+                    android:layout_width="96dp"
                     android:layout_height="wrap_content"
-                    android:text="Shutter"
-                    android:textColor="#FFDDDDDD" />
+                    android:text="1/100 s"
+                    android:textColor="#FFDDDDDD"
+                    android:textSize="12sp" />
 
                 <SeekBar
                     android:id="@+id/shutterBar"
@@ -175,46 +318,302 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/wbRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/selftestButton"
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/wbLabel"
+                    android:layout_width="96dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Uji Sintetis" />
+                    android:text="WB: AUTO"
+                    android:textColor="#FFDDDDDD"
+                    android:textSize="12sp" />
 
-                <Button
-                    android:id="@+id/galleryButton"
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/wbButton"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Galeri" />
+                    android:background="@drawable/bg_row"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="14dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:text="Ganti WB"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
-                <Button
-                    android:id="@+id/creditButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Kredit" />
+            <LinearLayout
+                android:id="@+id/zoomRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/aboutButton"
+                <TextView
+                    android:id="@+id/zoomLabel"
+                    android:layout_width="96dp"
+                    android:layout_height="wrap_content"
+                    android:text="Zoom 1.0x"
+                    android:textColor="#FFDDDDDD"
+                    android:textSize="12sp" />
+
+                <SeekBar
+                    android:id="@+id/zoomBar"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Tentang" />
+                    android:max="100"
+                    android:progress="0" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Mode Foto / Video -->
+        <LinearLayout
+            android:id="@+id/modeRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/modePhoto"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_row"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="22dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="22dp"
+                android:paddingBottom="6dp"
+                android:text="FOTO"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/modeVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:background="@drawable/bg_row"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="22dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="22dp"
+                android:paddingBottom="6dp"
+                android:text="VIDEO"
+                android:textColor="#FFBBBBBB"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Kontrol utama: galeri, rana, ganti lensa -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="4dp">
+
+            <ImageView
+                android:id="@+id/thumbView"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="@drawable/bg_thumb"
+                android:clickable="true"
+                android:contentDescription="Galeri"
+                android:focusable="true"
+                android:padding="3dp"
+                android:scaleType="centerCrop" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <com.rannd.kamerapro.ShutterButton
+                android:id="@+id/shutterButton"
+                android:layout_width="78dp"
+                android:layout_height="78dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Tombol rana"
+                android:focusable="true" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/switchButton"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Ganti lensa"
+                android:focusable="true"
+                android:padding="12dp"
+                android:src="@drawable/ic_switch_camera" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Lembar pengaturan -->
+    <ScrollView
+        android:id="@+id/settingsSheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_sheet"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Pengaturan Kamera"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/settingsClose"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Tutup"
+                    android:focusable="true"
+                    android:padding="6dp"
+                    android:src="@drawable/ic_close" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/logText"
+                android:id="@+id/resolutionRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingTop="8dp"
-                android:textColor="#FFCCCCCC"
-                android:textSize="11sp" />
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_row"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="14dp"
+                android:text="Resolusi foto: memuat..."
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/qualityRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_row"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="14dp"
+                android:text="Kualitas JPEG: 92"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/proCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Panel PRO (EV, ISO, shutter, WB, zoom)"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/manualCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Manual ISO / shutter (butuh dukungan kamera)"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/watermarkCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="Watermark kredit di foto"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/selftestButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Uji Sintetis (tanpa kamera)" />
+
+            <Button
+                android:id="@+id/creditButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Kredit Pembuat" />
+
+            <Button
+                android:id="@+id/aboutButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Tentang Kamera Pro" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Log diagnostik"
+                android:textColor="#FFAAAAAA"
+                android:textSize="12sp" />
+
+            <ScrollView
+                android:id="@+id/logScroll"
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_row">
+
+                <TextView
+                    android:id="@+id/logText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:text=""
+                    android:textColor="#FFCCCCCC"
+                    android:textSize="11sp"
+                    android:typeface="monospace" />
+            </ScrollView>
+
+            <Button
+                android:id="@+id/settingsDoneButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Tutup" />
         </LinearLayout>
     </ScrollView>
-</LinearLayout>
+</FrameLayout>
