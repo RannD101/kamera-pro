@@ -144,6 +144,7 @@ pub fn about_text() -> String {
         "Kamera Pro v{APP_VERSION}\nKamera profesional ringan untuk Android (Rust + Camera2).\n\n\
 KREDIT PEMBUAT (wajib, terenkripsi)\n  Status   : {status}\n  Artis    : {}\n  \
 Hak cipta: {}\n  Lisensi  : Apache-2.0 (lihat LICENSE dan NOTICE)\n  \
+Gratis, DILARANG DIJUAL (lihat NO-SALE.md)\n  \
 Kode     : https://github.com/RannD101/kamera-pro",
         credit::ARTIST,
         credit::COPYRIGHT

@@ -466,6 +466,13 @@ bukti kepengarangan: lisensi Apache-2.0 mewajibkan atribusi (pasal 4d),
 dan riwayat commit di repositori resmi membuktikan kepengarangan.
 Menghapus kredit berarti melanggar lisensi.
 
+Larangan penjualan: aplikasi ini gratis dan **dilarang diperjualbelikan**.
+Aturan lengkapnya ada di `NO-SALE.md` dan ikut ditampilkan di layar Tentang
+Android, output `about` dan `help` CLI, serta file `NOTICE`. Penjualan,
+penggabungan ke produk berbayar, atau pemasangan di balik paywall tanpa izin
+tertulis pembuat tidak diizinkan. Lisensi Apache-2.0 tetap berlaku untuk kode
+sumber, dengan tambahan syarat larangan penjualan tersebut.
+
 ## 12. Kompatibilitas dan fallback
 
 | Situasi | Yang terjadi |

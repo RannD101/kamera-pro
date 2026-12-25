@@ -16,3 +16,9 @@ author credit is a violation of the license.
 
 Source repository: https://github.com/RannD101/kamera-pro
 Android app: platforms/android (Camera2 in Kotlin + Rust core via JNI)
+
+NO-SALE NOTICE:
+Kamera Pro is free software and MUST NOT BE SOLD.
+It may not be sold, bundled into paid products, or placed behind a paywall
+without written permission from the author.
+See NO-SALE.md in the repository root.

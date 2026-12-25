@@ -456,7 +456,8 @@ CONTOH
   kamera-pro gallery --dir kamera-output
 
 LISENSI
-  Apache-2.0. Kredit wajib: \"{credit}\" (lihat LICENSE dan NOTICE).",
+  Apache-2.0. Kredit wajib: \"{credit}\" (lihat LICENSE dan NOTICE).
+  GRATIS dan DILARANG DIJUAL (lihat NO-SALE.md).",
         credit = credit::must_show()
     );
     finish(body)
@@ -477,6 +478,7 @@ KREDIT PEMBUAT (wajib, terenkripsi)
   Hak cipta     : {}
   Kunci metadata: {}
   Lisensi       : Apache-2.0 (lihat LICENSE dan NOTICE)
+  Penjualan     : GRATIS, DILARANG DIJUAL (lihat NO-SALE.md)
 
 KAMERA
   Android        : Camera2 (Kotlin) + inti Rust via JNI (APK)

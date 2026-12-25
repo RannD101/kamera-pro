@@ -299,6 +299,7 @@ karena kunci dekripsi harus ikut di dalam aplikasi. Perlindungan sebenarnya
 bersifat hukum dan bukti kepengarangan: lisensi Apache-2.0 dan riwayat commit
 di repositori resmi.
 
-Boleh dipakai, dimodifikasi, dan dijual, asal kredit pembuatnya tidak dihapus.
+Gratis dan **DILARANG DIPERJUALBELIKAN**, asal kredit pembuatnya tidak dihapus.
+Lihat [`NO-SALE.md`](NO-SALE.md) untuk rincian larangan penjualan.
 
 Kontak: Rann - [github.com/RannD101](https://github.com/RannD101)
