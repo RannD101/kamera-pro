@@ -1,0 +1,10 @@
+[package]
+name = "camera-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+camera-hal = { path = "../camera-hal" }
+nokhwa = { version = "0.10.11", features = ["input-native"] }

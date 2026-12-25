@@ -8,3 +8,6 @@ authors.workspace = true
 [dependencies]
 camera-hal = { path = "../camera-hal" }
 camera-core = { path = "../camera-core" }
+render = { path = "../render" }
+encoder = { path = "../encoder" }
+gallery = { path = "../gallery" }

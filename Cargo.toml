@@ -3,11 +3,13 @@ resolver = "2"
 members = [
     "crates/camera-hal",
     "crates/camera-core",
+    "crates/camera-native",
     "crates/render",
     "crates/pipeline",
     "crates/encoder",
     "crates/gallery",
     "crates/ui",
+    "crates/kamera-pro",
     "platforms/android",
 ]
 

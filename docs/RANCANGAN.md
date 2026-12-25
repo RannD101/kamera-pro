@@ -1,181 +1,429 @@
-# Rancangan Aplikasi Kamera Profesional — Rust, Ringan, Semua Perangkat
+# Rancangan Kamera Pro
 
-> **KEPUTUSAN 2026-12-25: proyek ini KHUSUS ANDROID.** Rann tidak punya
-> perangkat desktop/iOS/web untuk testing, jadi semua platform selain
-> Android dicabut dari repo. Bagian dokumen di bawah yang membahas
-> platform lain adalah arsip pertimbangan awal; yang berlaku sekarang:
-> inti Rust (`crates/`) + lapisan Android Camera2 (`platforms/android/`),
-> diuji langsung di HP Android Rann. Arsitektur HAL tetap dipertahankan
-> supaya logika inti bisa di-unit-test di host dan tidak tercampur API Android.
+Dokumen ini menjelaskan rancangan teknis aplikasi **Kamera Pro**:
+aplikasi kamera profesional yang ringan, ditulis dalam Rust, dan
+**berguna di semua perangkat**, dari HP, webcam laptop, kamera USB,
+sampai server tanpa kamera sekaligus.
 
-## 1. Konsep Inti
+Repositori: https://github.com/RannD101/kamera-pro
+Lisensi: Apache-2.0 (lihat `LICENSE` dan `NOTICE`).
+Kredit wajib: **"Kamera Pro - dibuat oleh Rann (github.com/RannD101)"**.
 
-Satu aplikasi kamera profesional dengan **satu inti (core) Rust** yang dipakai bersama di semua platform, dan lapisan tipis khusus platform hanya untuk mengakses kamera bawaan perangkat.
+## 1. Tujuan dan prinsip
 
-Prinsipnya: **fitur yang sama di mana-mana, menyesuaikan kemampuan hardware.** Kalau perangkat tidak mendukung RAW atau kontrol manual penuh, fitur itu disembunyikan/dinonaktifkan otomatis — aplikasi tidak crash, tidak memaksa.
+1. **Kompatibel untuk semua perangkat.**
+   Setiap fitur harus tetap berguna walau hardware tidak mendukungnya.
+   Kontrol yang tidak didukung perangkat disembunyikan atau dinonaktifkan,
+   bukan menyebabkan error.
+2. **Ringan.**
+   Bahasa Rust, pemrosesan gambar CPU-only (tanpa GPU, tanpa wgpu),
+   font bitmap 5x7 tertanam, video punya fallback MJPEG AVI murni Rust
+   sehingga tidak wajib `ffmpeg`.
+   Dependensi eksternal dibatasi: `image` hanya di crate `encoder`,
+   `nokhwa` hanya di crate `camera-native`.
+3. **Tanpa hardware pun jalan.**
+   `TestPatternCamera` menjadi sumber frame sintetis dengan semua kontrol
+   manual, sehingga semua fitur pro bisa dipakai, diuji, dan didemokan
+   di perangkat apa pun, termasuk server tanpa `/dev/video*`.
+4. **Kredit pembuat wajib dan terenkripsi.**
+   Kredit tidak muncul sebagai string biasa di binary, ditanam di metadata
+   setiap file hasil, dan diverifikasi saat runtime serta di CI.
+5. **Satu inti, banyak platform.**
+   Logika pro tinggal di crate Rust murni yang bisa diuji di host tanpa
+   perangkat.
 
-Target platform:
+## 2. Arsitektur crate
 
-| Platform | Akses Kamera | Catatan |
+```
++-------------------------------------------------------------+
+|                     crates/kamera-pro                      |
+|        aplikasi CLI: argumen, perintah, selftest           |
++-------------------------------------------------------------+
+      |            |            |            |        |
+      v            v            v            v        v
++-----------+ +----------+ +---------+ +--------+ +--------+
+|  camera-  | |  camera- | | render  | | ui     | |gallery |
+|  native   | |  core    | | CPU img | | kontrol| | nama   |
+|  (nokhwa) | |  setting | | overlay | | tampil | | file   |
++-----------+ +----------+ +---------+ +--------+ +--------+
+      |            |            |                      |
+      v            v            v                      v
++-----------------------+ +------------------+ +-------------------+
+|      camera-hal     | |     encoder      | |      pipeline     |
+| trait CameraDevice, | | JPEG/PNG/BMP/PPM| | capture/burst/   |
+| Capabilities, Frame,| | video + metadata | | timelapse/bracket|
+| TestPatternCamera    | | kredit            | | video              |
++-----------------------+ +------------------+ +-------------------+
+```
+
+Peran tiap crate:
+
+| Crate | Isi utama | Dependensi eksternal |
 |---|---|---|
-| Android 8+ | Camera2 API (via JNI/NDK) | Kontrol manual paling lengkap |
-| iOS 15+ | AVFoundation (bridge Swift tipis) | RAW & manual terbatas aturan Apple |
-| Windows 10+ | Media Foundation | Webcam & kamera USB |
-| macOS 12+ | AVFoundation | Sama seperti iOS |
-| Linux | V4L2 / PipeWire | Webcam & kamera USB |
-| Web (browser) | getUserMedia + WASM | Fitur dasar + overlay pro |
+| `camera-hal` | `CameraDevice`, `Capabilities`, `Frame` (RGBA8), `TestPatternCamera`, `MockCamera`, tipe error | tidak ada (std) |
+| `camera-core` | `Mode`, `Settings`, `adapt_to_capabilities`, `ApplyReport`, preset, modul `credit` | tidak ada (std) |
+| `camera-native` | `NativeCamera` + `enumerate()`: kamera fisik lintas platform | `nokhwa` |
+| `render` | filter warna, grid, zebra, focus peaking, histogram, teks/watermark, resize | tidak ada (`camera-hal`, `camera-core`) |
+| `encoder` | encode gambar, video (`ffmpeg` atau MJPEG AVI), semat/baca metadata kredit | `image` |
+| `pipeline` | alur capture foto, burst, timelapse, bracketing, video, timestamp unik | crate workspace |
+| `gallery` | penamaan file, deteksi media, daftar media, ukuran file, `ExifInfo` | tidak ada (std) |
+| `ui` | `VisibleControls`: kontrol yang tampil sesuai `Capabilities` perangkat | crate workspace |
+| `kamera-pro` | CLI binary: parsing argumen, semua perintah, selftest | crate workspace |
+| `platforms/android` | kerangka Camera2 via JNI/NDK (tahap lanjut) | tidak ada (std) |
 
-Target ringan: binary ±15–25 MB, tanpa Electron/Tauri WebView, preview GPU langsung, RAM rendah.
+## 3. HAL kamera (`camera-hal`)
 
-## 2. Arsitektur
-
-```
-┌─────────────────────────────────────────────┐
-│  UI (Slint) — sama di semua platform        │
-│  viewfinder, dial manual, histogram, menu   │
-├─────────────────────────────────────────────┤
-│  camera-core (Rust murni)                   │
-│  state, mode, logika pro, capability check  │
-├──────────────┬──────────────┬───────────────┤
-│ render       │ pipeline     │ encoder       │
-│ wgpu+shader  │ foto/video   │ H.264/H.265   │
-│ zebra,focus  │ RAW, burst   │ hardware      │
-│ peaking,hist │ timelapse    │ encoder OS    │
-├──────────────┴──────────────┴───────────────┤
-│  HAL — trait CameraDevice (Rust)            │
-├──────────┬──────────┬──────────┬────────────┤
-│ Android  │ iOS/mac  │ Windows  │ Linux/Web  │
-│ Camera2  │ AVFound. │ Media F. │ V4L2/WASM  │
-└──────────┴──────────┴──────────┴────────────┘
-```
-
-Kuncinya di **HAL (Hardware Abstraction Layer)**: core tidak pernah tahu platform apa. Setiap platform mengimplementasikan trait yang sama.
+Semua platform mengimplementasikan trait yang sama:
 
 ```rust
-pub trait CameraDevice: Send {
-    fn capabilities(&self) -> Capabilities;
-    fn start_preview(&mut self, cfg: PreviewConfig) -> Result<()>;
-    fn set_iso(&mut self, iso: u32) -> Result<()>;
-    fn set_shutter(&mut self, secs: f32) -> Result<()>;
-    fn set_white_balance(&mut self, kelvin: u32) -> Result<()>;
-    fn set_focus(&mut self, distance: f32) -> Result<()>;
-    fn capture_photo(&mut self, cfg: PhotoConfig) -> Result<Photo>;
-    fn start_recording(&mut self, cfg: VideoConfig) -> Result<()>;
-    fn stop_recording(&mut self) -> Result<VideoFile>;
-}
+pub trait CameraDevice {
+    fn capabilities(&self) -> &Capabilities;
+    fn descriptor(&self) -> &CameraDescriptor;
 
-pub struct Capabilities {
-    pub manual_iso: Option<Range<u32>>,
-    pub manual_shutter: Option<Range<f32>>,
-    pub manual_focus: bool,
-    pub raw_capture: bool,
-    pub max_photo_mp: f32,
-    pub video_modes: Vec<VideoMode>, // resolusi + fps + codec
-    pub lenses: Vec<LensInfo>,       // wide, ultrawide, tele
-    pub stabilization: bool,
+    fn start_preview(&mut self, cfg: PreviewConfig) -> Result<()>;
+    fn stop_preview(&mut self);
+
+    fn set_iso(&mut self, _iso: u32) -> Result<()>;
+    fn set_shutter_secs(&mut self, _secs: f32) -> Result<()>;
+    fn set_white_balance_kelvin(&mut self, _kelvin: u32) -> Result<()>;
+    fn set_focus(&mut self, _distance: f32) -> Result<()>;
+    fn set_exposure_comp(&mut self, _ev: f32) -> Result<()>;
+
+    fn capture_photo(&mut self, cfg: PhotoConfig) -> Result<Photo>;
+    fn capture_frame(&mut self) -> Result<Frame>;
+    fn start_recording(&mut self, cfg: VideoConfig) -> Result<()>;
+    fn stop_recording(&mut self) -> Result<String>;
 }
 ```
 
-UI membaca `Capabilities` lalu hanya menampilkan kontrol yang benar-benar didukung perangkat itu. Inilah yang membuat satu aplikasi terasa "profesional" di HP flagship maupun webcam laptop lama.
+Trait ini sengaja tidak mewajibkan `Send`, karena backend kamera asli
+(mis. `nokhwa` di atas V4L2) memegang handle platform yang terikat ke
+thread pembuatnya. Pipeline berjalan di satu thread per kamera.
 
-## 3. Fitur Profesional
+### `Capabilities`
 
-### Foto
-- Mode: Auto, Manual (M), Aperture/Shutter priority (simulasi via ISO+shutter), Night, Portrait (depth bila ada), Panorama (stitching sederhana)
-- Kontrol manual: ISO, shutter speed, white balance (Kelvin), fokus manual + focus peaking, exposure compensation
-- Format: JPEG, HEIF (bila didukung), **RAW/DNG** (bila didukung), JPEG+RAW
-- Burst mode, timer, intervalometer/timelapse, bracketing (HDR/exposure)
-- Grid (rule of thirds, golden ratio), level horizon, histogram live, zebra untuk highlight clipping
+Kemampuan perangkat yang dibaca lapisan atas:
+
+- `manual_iso: Option<RangeInclusive<u32>>`
+- `manual_shutter_secs: Option<RangeInclusive<f32>>`
+- `manual_white_balance: bool`, `manual_focus: bool`
+- `raw_capture: bool`, `stabilization: bool`, `flash: bool`
+- `max_photo_mp: f32`
+- `lenses: Vec<LensInfo>`, `video_modes: Vec<VideoMode>`
+
+Tersedia konstruktor `Capabilities::basic()`, `Capabilities::flagship()`,
+dan `Capabilities::synthetic()`.
+
+### `Frame`
+
+Satu frame selalu RGBA8:
+
+```rust
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>, // panjang = width * height * 4
+}
+```
+
+### Implementasi yang tersedia
+
+- **`TestPatternCamera`** (sintetis): 1280x720 default, ukuran bisa diatur
+  dengan `with_size(w, h)`. Menghasilkan 8 color bar di 75% atas dan
+  gradien abu-abu di bawah, dengan kotak fokus yang bergerak.
+  Perubahan ISO, shutter, white balance, EV, dan fokus memengaruhi gambar
+  (exposure factor, pergeseran warna Kelvin, ukuran kotak fokus),
+  jadi screenshot/uji benar-benar mencerminkan setting.
+- **`MockCamera`** (`flagship()`): untuk unit test adaptasi kapabilitas.
+- **`NativeCamera`** (`camera-native`): kamera fisik lewat `nokhwa`
+  0.10 (`features = ["input-native"]`). Satu kode untuk Linux V4L2,
+  macOS/iOS AVFoundation, dan Windows Media Foundation.
+  `enumerate()` mengembalikan `CameraDescriptor` per kamera.
+  `open(index)` membuka kamera, membaca `camera_format()` untuk resolusi
+  dan fps nyata, lalu mengisi `Capabilities` dari
+  `supported_camera_controls()`: Gain -> ISO, Exposure -> shutter,
+  WhiteBalance -> WB, Focus -> fokus. Kontrol manual hanya dilaporkan
+  didukung bila driver benar-benar menyediakannya.
+- **`AndroidCamera`** (`platforms/android`): kontrak HAL lengkap dengan
+  placeholder + `about_text()`; implementasi Camera2 menyusul.
+
+### Pemilihan kamera di CLI
+
+Urutan:
+1. `--synthetic` / `--test` atau `--camera synthetic` -> `TestPatternCamera`.
+2. `--camera <nomor>` -> buka kamera fisik nomor itu; gagal = error jelas.
+3. Default `auto` -> coba kamera fisik pertama (`NativeCamera::open(0)`).
+   Bila gagal, otomatis pakai `TestPatternCamera` dengan pesan alasan,
+   mis. `kamera fisik tidak tersedia: error platform: buka kamera 0: ...`.
+
+## 4. Logika inti (`camera-core`)
+
+### Mode
+
+`Mode`: `Auto`, `Manual`, `Night`, `Portrait`, `Video`, `SlowMotion`,
+`Timelapse`. `Mode::parse` menerima alias Bahasa Indonesia dan Inggris
+(`"manual" | "m" | "pro"`, `"night" | "malam"`, `"portrait" | "potret"`,
+`"slowmotion" | "slow" | "slow-motion"`,
+`"timelapse" | "time-lapse" | "selang"`).
+
+### Setting
+
+```rust
+pub struct Settings {
+    pub mode: Mode,
+    pub iso: Option<u32>,
+    pub shutter_secs: Option<f32>,
+    pub white_balance_kelvin: Option<u32>,
+    pub focus_distance: Option<f32>,
+    pub exposure_comp_ev: f32,
+    pub photo_format: PhotoFormat,
+    pub grid: GridKind,
+    pub zebra: bool,
+    pub focus_peaking: bool,
+    pub histogram: bool,
+}
+```
+
+`None` berarti otomatis (kamera yang menentukan).
+
+### Adaptasi ke kemampuan perangkat
+
+`adapt_to_capabilities(settings, caps)` adalah kunci "berguna di semua perangkat":
+
+- ISO/shutter di luar rentang -> dijepit (clamp) ke rentang perangkat.
+- Kontrol manual yang tidak didukung -> dijadikan `None`.
+- RAW/RAW+JPEG pada perangkat tanpa RAW -> kembali ke JPEG.
+- Mode `Manual` tanpa satu pun kontrol manual tersisa -> kembali ke `Auto`.
+
+`apply_settings(cam, settings)` menerapkan hasil adaptasi ke kamera dan
+mengembalikan `ApplyReport { applied, warnings }`.
+Setting yang tidak didukung tidak pernah menggagalkan capture:
+ia hanya masuk `warnings`.
+
+### Preset bawaan
+
+`builtin_presets()`: `malam`, `produk`, `vlog`, `lanskap`.
+`find_preset(name)` mencari tanpa peka huruf besar/kecil.
+
+## 5. Render CPU (`render`)
+
+Semua pemrosesan gambar berjalan di CPU, tanpa GPU:
+
+- **Filter warna** (`Filter`): `None`, `Monochrome`, `Sepia`, `Vivid`,
+  `Cool`, `Warm`, `Negative`. Nama alias Bahasa Indonesia ikut diterima
+  oleh `Filter::parse`.
+- **Overlay** (`OverlayConfig`): `grid`, `zebra` (ambang default 0.95),
+  `focus_peaking` (warna default merah terang), `histogram`, `level_horizon`.
+  `OverlayConfig::none()` dipakai sebagai default foto agar hasil bersih.
+- **Grid komposisi**: `GridKind::RuleOfThirds` (garis di 1/3 dan 2/3),
+  `GoldenRatio` (0.382 dan 0.618), `Square`.
+- **Histogram** luma 256 bin + statistik `OverlayStats` (mean luma,
+  persen clipped).
+- **Teks & watermark**: font bitmap 5x7 tertanam (`src/font.rs`),
+  `draw_text`, `draw_text_outlined`, `draw_watermark` (pojok kanan bawah,
+  skala otomatis mengikuti lebar frame).
+- **`resize_nearest(frame, w, h)`**: nearest-neighbor RGBA8, dipakai pipeline
+  untuk mencocokkan ukuran frame kamera dengan ukuran mode video.
+
+## 6. Encoder (`encoder`)
+
+### Gambar
+
+`ImageFormat`: `Jpeg`, `Png`, `Ppm`, `Bmp` dengan `name()`, `extension()`,
+`mime()`, `parse()`.
+Encode memakai crate `image` (fitur `jpeg`, `png`, `bmp`), PPM ditulis manual.
+Kualitas JPEG/PNG 1..100.
+
+### Metadata kredit
+
+Setiap file hasil membawa metadata kredit:
+
+| Format | Penempatan |
+|---|---|
+| JPEG | segmen komentar `COM` (`KameraPro-Credit: <teks>`) |
+| PNG | chunk `tEXt` dengan kunci `KameraPro-Credit` |
+| PPM | baris komentar `# KameraPro-Credit: <teks>` |
+| AVI | chunk `LIST INFO` (ISFT/ICMT) |
+| MP4 | metadata `comment`, plus `artist` dan `copyright` (ffmpeg) |
+
+Fungsi publik: `embed_credit`, `encode_image_with_credit`, `read_credit`,
+`metadata_line`, `validate`, `clamp_bitrate`, `estimated_size_mb`,
+`resolve_engine`, `start_video`, `ffmpeg_available`, `ffmpeg_has_encoder`.
 
 ### Video
-- Resolusi/fps mengikuti hardware: 720p–4K (8K bila ada), 24/30/60/120/240 fps slow-motion
-- Bitrate manual, codec H.264/H.265/AV1 (hardware encoder OS, bukan software — hemat baterai)
-- Profil warna: Standard, Flat/Log (untuk grading), Vivid
-- Audio: level meter, gain manual, pilihan mic (internal/eksternal/Bluetooth), wind-noise reduction bila OS mendukung
-- Stabilisasi (OIS/EIS dari hardware), focus peaking & zebra saat rekam, waveform sederhana
-- Timelapse video, hyperlapse dasar
 
-### Umum
-- Ganti lensa (ultrawide/wide/tele/front), zoom digital halus
-- Galeri bawaan ringan: lihat, hapus, share, info EXIF lengkap
-- Preset pengguna: simpan kombinasi setting (mis. "Malam", "Produk", "Vlog")
-- Pengaturan: kualitas, lokasi simpan, watermark, suara shutter, bahasa (ID/EN)
-- Aksesibilitas: tombol besar, kontras tinggi, getaran saat fokus terkunci
+- `VideoEngine::Auto`: `ffmpeg` bila ada (MP4/H.264, lewat stdin pipa
+  frame mentah), kalau tidak `VideoEngine::Avi` (MJPEG AVI murni Rust).
+- `VideoEngine::Ffmpeg`: MP4/H.264, nama engine `"ffmpeg"`.
+- `VideoEngine::Avi`: penulis AVI sendiri, nama engine `"avi-mjpeg"`.
+- `validate(cfg)` memeriksa ukuran, fps, bitrate; `clamp_bitrate`
+  membatasi bitrate ke maksimum yang didukung mode video.
+- `VideoWriter` menyediakan `write_frame(&Frame)` (RGBA8) dan `finish()`
+  yang mengembalikan `VideoOutput { path, engine, frames, bytes }`.
 
-## 4. Teknologi (semua ringan)
+## 7. Pipeline (`pipeline`)
 
-| Kebutuhan | Pilihan | Alasan |
-|---|---|---|
-| Bahasa inti | **Rust** | Cepat, aman memori, satu codebase |
-| UI | **Slint** | Deklaratif, ringan, jalan di mobile+desktop+web, bukan WebView |
-| Render preview & efek | **wgpu** + shader WGSL | Satu API GPU untuk Vulkan/Metal/DX12/WebGPU |
-| Overlay pro | Shader custom | Zebra, focus peaking, histogram di GPU — CPU bebas |
-| Concurrency | std thread + `crossbeam-channel` | Tanpa runtime async berat |
-| Gambar/EXIF | `image`, `kamadak-exif` | Murni Rust, kecil |
-| Video encode | Encoder hardware OS | Baterai awet, kualitas maksimal |
-| Konfigurasi | `serde` + TOML/JSON | Preset & setting |
+Alur satu jepretan (`capture_photo`):
 
-Yang **dihindari**: Electron/Tauri (berat, preview kamera lewat WebView lambat), OpenCV (raksasa), Flutter/React Native (bukan Rust, kontrol kamera terbatas plugin).
+1. `apply_settings(cam, settings)` -> setting yang didukung diterapkan.
+2. `cam.capture_frame()` -> `Frame` RGBA8.
+3. `render_final`: filter -> overlay (bila diminta) -> watermark (bila diminta)
+   -> encode + tanam metadata kredit.
+4. `save_capture`: buat folder bila belum ada, tulis file, kembalikan
+   `CaptureResult { path, format, width, height, bytes, credit }`.
 
-## 5. Pipeline & Performa
+Fungsi lain:
 
-Empat thread terpisah, tidak saling memblokir:
+- `capture_burst` -> `BurstPlan { count, interval_ms }`, nama file
+  `IMG_<ts>_01.jpg`, `_02`, ...
+- `capture_timelapse` -> `TimelapsePlan { interval_secs, total_shots, output_fps }`
+  dengan `output_duration_secs()` dan `capture_duration_secs()`.
+- `capture_bracketed` -> `bracketing_evs(steps, ev_step)` menghasilkan EV
+  simetris (mis. 3 langkah 1 EV -> `[-1.0, 0.0, 1.0]`), `with_ev` menerapkan EV.
+- `record_video(cam, settings, video_cfg, dir, timestamp, frames, engine)` ->
+  `VideoOutput`; frame yang ukurannya beda di-resize ke ukuran mode video.
+- `render_final(frame, opts, grid)` -> `Vec<u8>` tanpa menulis disk (dipakai
+  preview dan test).
+- `read_credit_from_file(path)`, `audit_credits(dir)` untuk audit kredit.
+- `format_timestamp(epoch_secs)` -> `YYYYMMDD_HHMMSS` waktu WIB (UTC+7),
+  `timestamp_now()`, `now_epoch()`.
+- `unique_timestamp(dir, epoch_secs)`: mencari timestamp yang belum dipakai
+  (maju 1 detik bila sudah ada file `IMG_<ts>*`, `VID_<ts>*`, atau
+  `PRE_<ts>*`) supaya beberapa batch dalam detik yang sama tidak saling menimpa.
 
-1. **Capture thread** — terima frame dari kamera (zero-copy bila platform mendukung: AHardwareBuffer di Android, CVPixelBuffer di iOS, DMA-BUF di Linux)
-2. **Preview thread (GPU)** — tampilkan frame + overlay zebra/peaking/histogram lewat shader, target 60 fps
-3. **Encode thread** — kirim frame langsung ke hardware encoder saat merekam
-4. **UI thread** — hanya menggambar kontrol, tidak pernah menyentuh frame
+## 8. Galeri & UI
 
-Aturan emas: frame tidak pernah disalin ke CPU kecuali saat foto diambil. Itu yang membuat aplikasi ringan dan tidak panas.
+### `gallery`
 
-## 6. Struktur Project (Cargo Workspace)
+- Penamaan: `photo_filename(ts, ext)` -> `IMG_<ts>.<ext>`,
+  `video_filename_ext(ts, "mp4" | "avi")` -> `VID_<ts>.<ext>`,
+  `photo_filename_indexed(ts, n, ext)` -> `IMG_<ts>_<nn>.<ext>`.
+- `is_media_file(name)`: ekstensi `jpg, jpeg, png, ppm, bmp, avi, mp4, mov, webm`.
+- `list_media(dir)`: daftar file media di folder, terurut terbaru dulu;
+  folder yang belum ada mengembalikan daftar kosong.
+- `human_size(bytes)`: `"512 B"`, `"12.3 KB"`, `"4.5 MB"`, `"1.20 GB"`.
+- `ExifInfo` + `summary()` sebagai kerangka metadata EXIF tahap berikutnya.
 
-```
-kamera-pro/
-├── Cargo.toml
-├── crates/
-│   ├── camera-core/      # state, mode, logika pro, Capabilities
-│   ├── camera-hal/       # trait CameraDevice + tipe bersama
-│   ├── render/           # wgpu preview + shader overlay
-│   ├── pipeline/         # foto, burst, timelapse, bracketing
-│   ├── encoder/          # abstraksi hardware encoder
-│   ├── gallery/          # EXIF, thumbnail, manajemen file
-│   └── ui/               # Slint UI bersama
-├── platforms/
-│   ├── android/          # Camera2 via JNI + Gradle wrapper
-│   ├── ios/              # AVFoundation bridge + Xcode wrapper
-│   ├── desktop/          # Windows/macOS/Linux (winit + Slint)
-│   └── web/              # WASM + getUserMedia
-└── assets/               # ikon, font, terjemahan ID/EN
-```
+### `ui`
 
-±80% kode ada di `crates/` (bersama), ±20% di `platforms/` (tipis).
+`VisibleControls::from_capabilities(caps)` memutuskan kontrol mana yang tampil
+(dial ISO, dial shutter, dial WB, slider fokus, toggle RAW, pemilih lensa,
+toggle flash, mode manual, mode slow motion, daftar mode tersedia).
+`describe_capabilities(caps)` dan `describe_controls(controls)` menghasilkan
+baris teks untuk layar "Info Perangkat" dan perintah CLI `capabilities`.
 
-## 7. Roadmap Pembangunan
+## 9. Aplikasi CLI (`crates/kamera-pro`)
 
-**Tahap 1 — MVP (bukti konsep)**
-Preview kamera + foto JPEG + rekam video + ganti kamera depan/belakang + grid. Jalan dulu di Android + Windows/Linux (paling terbuka), baru iOS/macOS.
+Parser argumen ditulis sendiri (`src/args.rs`), tanpa dependensi eksternal.
+Mendukung `--kunci nilai`, `--kunci=nilai`, flag boolean, dan `--` sebagai
+pemisah akhir flag.
 
-**Tahap 2 — Kontrol Pro**
-Manual ISO/shutter/WB/fokus, histogram, zebra, focus peaking, RAW/DNG, burst, timelapse, preset.
+Perintah:
 
-**Tahap 3 — Video Pro**
-Bitrate manual, profil Log, audio meter + gain, slow-motion, stabilisasi, ganti lensa.
+| Perintah | Fungsi |
+|---|---|
+| `about` | info aplikasi, status kredit, fitur |
+| `credit` | teks kredit terenkripsi, SHA-256, 5 lapis penyebaran kredit |
+| `devices` | daftar kamera fisik + sintetis |
+| `capabilities` | kapabilitas kamera aktif + kontrol UI |
+| `modes`, `presets`, `filters`, `formats` | daftar pilihan |
+| `capture` | ambil satu foto |
+| `burst` | beberapa foto beruntun (`--count`, `--interval-ms`) |
+| `timelapse` | beberapa foto berkala (`--shots`, `--interval`, `--fps`) |
+| `bracket` | exposure bracketing (`--steps`, `--step-ev`) |
+| `video` | rekam video (`--frames`, `--fps`, `--bitrate`, `--engine`) |
+| `preview` | simpan satu frame PNG dengan overlay |
+| `gallery` | daftar file di folder output + status kredit |
+| `verify <file>` | verifikasi metadata kredit di satu file |
+| `selftest` | uji semua fitur tanpa hardware |
+| `help` | bantuan |
 
-**Tahap 4 — Poles & Rilis**
-Galeri + EXIF, bahasa ID/EN, ikon & branding, uji di banyak perangkat, rilis Play Store / App Store / installer desktop / versi web.
+Opsi setting: `--camera`, `--synthetic`, `--width`, `--height`, `--mode`,
+`--preset`, `--iso`, `--shutter`, `--wb`, `--focus`, `--ev`, `--grid`.
+Opsi hasil: `--dir`, `--format`, `--quality`, `--filter`, `--watermark`,
+`--overlay`, `--zebra`, `--peaking`, `--histogram`, `--grid-overlay`.
 
-## 8. Risiko & Batasan Jujur
+Kode keluar: `0` sukses, `1` error biasa, `2` pelanggaran kredit.
 
-- **iOS paling ketat**: akses RAW dan kontrol manual dibatasi Apple; bridge Swift tetap dibutuhkan (tidak bisa 100% Rust di iOS).
-- **Android terfragmentasi**: tiap merek beda kualitas Camera2; wajib uji di beberapa merek (Samsung, Xiaomi, Pixel, Oppo/Vivo).
-- **Fitur ≠ sama persis di semua perangkat**: yang sama adalah UI dan logikanya; kemampuan akhir mengikuti hardware — ini normal untuk semua aplikasi kamera pro (bahkan Filmic Pro/ProCamera begitu).
-- **Lisensi Slint**: gratis untuk open-source/personal, komersial perlu lisensi — alternatif full-Rust adalah `egui` bila ingin 100% bebas.
-- **Web**: browser membatasi kontrol manual; versi web fokus ke preview + overlay + foto/video dasar.
+Setiap output teks diakhiri kredit pembuat sebagai baris terakhir.
 
-## 9. Keputusan yang Perlu Diambil Sebelum Coding
+## 10. Kredit wajib dengan enkripsi
 
-1. Nama aplikasi & target utama dulu: HP saja, atau langsung desktop juga?
-2. UI Slint (lebih rapi, ada isu lisensi komersial) vs egui (100% Rust & bebas, tampilan lebih teknis)?
-3. Open-source atau komersial? Ini menentukan lisensi UI dan strategi rilis.
-4. Prioritas fitur tahap 1: foto pro dulu atau video pro dulu?
+Implementasi: `crates/camera-core/src/credit.rs`.
+
+- Teks kredit: `Kamera Pro - dibuat oleh Rann (github.com/RannD101)`
+  (51 byte).
+- Disimpan sebagai **ciphertext** 51 byte (`CREDIT_CIPHER`), bukan string
+  biasa. String aslinya tidak ada di binary.
+- Enkripsi: keystream **xorshift64** (seed 64-bit `0x6b616d6572617072`,
+  yaitu ASCII "kamerapr"), XOR dengan plaintext.
+- Integritas: **SHA-256** dari plaintext disimpan di binary
+  (`CREDIT_SHA256`). Saat runtime `verify_bytes` mendekripsi ciphertext,
+  menghitung SHA-256, lalu membandingkan. Bila tidak cocok, `verify()`
+  mengembalikan `CreditError::Corrupted`, `credit_text()` mengembalikan
+  `None`, dan `must_show()` mengembalikan `VIOLATION_NOTICE`.
+- Konstanta publik: `ARTIST = "Rann (github.com/RannD101)"`,
+  `COPYRIGHT = "2026 Rann - Kamera Pro (Apache-2.0)"`,
+  `METADATA_KEY = "KameraPro-Credit"`.
+- `ensure_credit()` dipanggil `run` sebelum perintah apa pun. Bila kredit
+  rusak, aplikasi menolak berjalan (kode keluar 2) dan menampilkan
+  `VIOLATION_NOTICE`.
+
+Penyebaran kredit (5 lapis):
+
+1. Setiap output CLI mencetak kredit (perintah `about`, `credit`,
+   dan baris terakhir setiap output).
+2. Metadata di setiap file foto/video (lihat tabel di bagian 6).
+3. Watermark visual opsional (`--watermark`).
+4. Kewajiban lisensi Apache-2.0 pasal 4d + file `NOTICE`.
+5. Diperiksa otomatis oleh `cargo test` dan CI GitHub Actions.
+
+Catatan jujur soal batasnya: pada proyek open source siapa pun bisa membaca
+kode dan menghapus modul kredit. Enkripsi apa pun tidak bisa mencegah itu
+karena kunci dekripsi harus ikut di dalam aplikasi. Jadi mekanisme ini
+bersifat **tamper-evident** (perubahan terdeteksi dan aplikasi menolak
+jalan), bukan anti-hapus mutlak. Perlindungan sebenarnya bersifat hukum dan
+bukti kepengarangan: lisensi Apache-2.0 mewajibkan atribusi (pasal 4d),
+dan riwayat commit di repositori resmi membuktikan kepengarangan.
+Menghapus kredit berarti melanggar lisensi.
+
+## 11. Kompatibilitas dan fallback
+
+| Situasi | Yang terjadi |
+|---|---|
+| Tidak ada kamera fisik | `TestPatternCamera` otomatis, semua fitur tetap jalan |
+| Kamera fisik tidak punya kontrol manual | kontrol disembunyikan/dijepit, capture tetap jalan |
+| Perangkat tanpa RAW | format RAW/RAW+JPEG jatuh ke JPEG |
+| Perangkat tanpa GPU | semua render di CPU |
+| `ffmpeg` tidak ada | video memakai MJPEG AVI murni Rust |
+| Folder output belum ada | dibuat otomatis saat capture |
+| Beberapa batch di detik yang sama | `unique_timestamp` mencegah file tertimpa |
+| OS tanpa backend kamera | `camera-native::is_supported()` = false, pakai sintetis |
+| Driver tidak mendukung kontrol tertentu | `ApplyReport::warnings`, bukan error |
+
+## 12. Pengujian
+
+- `cargo test --workspace`: 92 unit test di semua crate.
+  Menguji HAL, mode/setting/preset, adaptasi kapabilitas, render (filter,
+  grid, zebra, peaking, histogram, teks, watermark, resize), encode gambar
+  dan video (termasuk metadata kredit), pipeline (foto, burst, timelapse,
+  bracketing, video, timestamp unik), galeri, UI, backend native
+  (`enumerate` tidak pernah panic), placeholder Android, dan CLI
+  (parser argumen, semua perintah, selftest).
+- `kamera-pro selftest`: 22 cek end-to-end tanpa hardware: kredit,
+  kamera sintetis, 4 format gambar, 7 filter, overlay + watermark, burst,
+  bracketing, timelapse, video, adaptasi perangkat lemah, galeri + audit
+  kredit, dan perintah `verify`.
+- CI GitHub Actions: `cargo test --workspace`, build rilis, dan
+  `kamera-pro selftest`.
+
+## 13. Rencana tahap lanjut
+
+1. GUI desktop/mobile dengan Slint (belum masuk manifest; pakai `pipeline`
+   dan `render` yang sama).
+2. Implementasi `platforms/android` dengan Camera2 via JNI/NDK
+   (izin kamera, `CameraCharacteristics` -> `Capabilities`).
+3. EXIF lengkap (ISO, shutter, focal, aperture, model perangkat) di `gallery`.
+4. RAW DNG asli dan profil warna Log pada `encoder`.
+5. Audio untuk video (audio gain sudah ada di `VideoConfig`), meter level.
+6. Terjemahan ID/EN (`assets/i18n`).

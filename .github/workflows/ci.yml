@@ -1,11 +1,44 @@
 name: CI
+
 on:
   push:
   pull_request:
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Pasang libclang (dibutuhkan build nokhwa)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --workspace
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Unit test semua crate
+        run: cargo test --workspace
+
+      - name: Build release
+        run: cargo build --release -p kamera-pro
+
+      - name: Selftest semua fitur (tanpa hardware)
+        run: ./target/release/kamera-pro selftest --dir "$RUNNER_TEMP/kamera-pro-selftest"
+
+      - name: Wajib kredit tampil di output
+        run: ./target/release/kamera-pro about | grep -q "Kamera Pro - dibuat oleh Rann (github.com/RannD101)"
+
+      - name: Wajib kredit tertanam di file hasil
+        run: |
+          ./target/release/kamera-pro capture --dir "$RUNNER_TEMP/kamera-pro-ci" --synthetic --width 160 --height 120
+          ./target/release/kamera-pro verify "$(ls "$RUNNER_TEMP/kamera-pro-ci"/*.jpg | head -1)"

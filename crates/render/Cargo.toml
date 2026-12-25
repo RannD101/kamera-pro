@@ -6,4 +6,5 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-# Tahap 1 MVP: wgpu = "22"
+camera-hal = { path = "../camera-hal" }
+camera-core = { path = "../camera-core" }
