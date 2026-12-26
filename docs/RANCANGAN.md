@@ -374,11 +374,16 @@ Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
      `LENS_INFO_AVAILABLE_FOCAL_LENGTHS`, `SENSOR_ORIENTATION`, dan `LENS_FACING`.
    - Resolusi foto dapat dipilih dari pengaturan (hingga 6 ukuran JPEG perangkat,
      dibatasi 8 MP agar aman memori di HP kelas bawah). Ukuran preview dicari yang
-     rasionya paling dekat dengan layar, maksimal 1920 px. Ukuran video dibatasi
-     sampai 1280x720.
+     rasionya paling dekat dengan rasio terpilih, maksimal 1920 px. Ukuran video
+     mengikuti rasio terpilih, dibatasi sampai 1280x720.
    - `ViewfinderView` menggambar mask gelap di luar rasio foto yang dipilih, garis
      grid (sepertiga, golden ratio, kotak), bingkai sudut, dan animasi cincin fokus.
-     Rasio yang tersedia: 3:4, 1:1, 16:9, 4:3, 9:16, dan Penuh.
+     Rasio yang tersedia hanya 3:4, 9:16, dan Penuh. Saat perangkat lanskap, label
+     dan hasil otomatis menjadi 4:3 atau 16:9. Preview dan kamera dibangun ulang
+     mengikuti rasio terpilih (tidak teregang), area di luar rasio digelapkan, dan
+     hasil dipotong persis seperti area yang tampak. Pilihan rasio, flash, timer,
+     grid, filter, kualitas, mode, panel PRO, dan watermark disimpan saat aktivitas
+     dibuat ulang (misalnya saat HP diputar).
    - Kontrol yang tidak didukung hardware disembunyikan:
      - Flash hanya tampil bila `FLASH_INFO_AVAILABLE` true (Off, Auto, Torch).
      - EV hanya tampil bila `CONTROL_AE_COMPENSATION_RANGE` punya rentang.
@@ -387,10 +392,12 @@ Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
      - White balance hanya tampil bila ada lebih dari satu `CONTROL_AWB_MODE`.
      - Zoom digital hanya tampil bila `SCALER_AVAILABLE_MAX_DIGITAL_ZOOM` > 1.
      - Tombol ganti lensa hanya aktif bila lensa tujuan ada.
-   - UI kamera: chip filter (Normal, Mono, Sepia, Vivid, Cool, Warm, Negative)
-     dan chip PRO, mode Foto/Video, timer 3/10 detik dengan hitung mundur, tap to
-     focus, pinch zoom, tombol rana (`ShutterButton`), thumbnail foto terbaru,
-     status chip sementara, indikator REC, dan lembar Pengaturan (resolusi,
+   - UI kamera: bar atas berbentuk pil gelap transparan (flash, rasio, timer, grid,
+     pengaturan) dengan label singkat dan warna aksen kuning saat aktif, chip filter
+     (Normal, Mono, Sepia, Vivid, Cool, Warm, Negative) dan chip PRO, mode
+     Foto/Video, timer 3/10 detik dengan hitung mundur, tap to focus, pinch zoom,
+     tombol rana (`ShutterButton`), thumbnail foto terbaru, status chip sementara,
+     indikator REC, dan lembar Pengaturan bergaya bottom sheet (resolusi,
      kualitas JPEG, panel PRO, manual ISO/shutter, watermark, Uji Sintetis,
      Kredit, Tentang, log diagnostik).
    - Tombol rana menjalankan foto (`takePhoto`) atau video (`MediaRecorder`

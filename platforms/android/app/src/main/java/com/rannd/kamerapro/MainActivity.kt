@@ -32,16 +32,15 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Size
 import android.view.GestureDetector
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -120,8 +119,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     // Daftar pilihan
     private val filters = arrayOf("none", "mono", "sepia", "vivid", "cool", "warm", "negative")
     private val filterLabels = arrayOf("Normal", "Mono", "Sepia", "Vivid", "Cool", "Warm", "Negative")
-    private val aspects = arrayOf("3:4", "1:1", "16:9", "4:3", "9:16", "off")
-    private val aspectLabels = arrayOf("3:4", "1:1", "16:9", "4:3", "9:16", "Penuh")
+    private val aspects = arrayOf("3:4", "9:16", "off")
     private val timers = intArrayOf(0, 3, 10)
     private val timerLabels = arrayOf("Off", "3 dtk", "10 dtk")
     private val grids = arrayOf("off", "thirds", "golden", "square")
@@ -210,10 +208,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setupWindow()
 
         outputDir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "KameraPro").apply { mkdirs() }
 
         bindViews()
+        restoreState(savedInstanceState)
         setupListeners()
         setupGestures()
 
@@ -233,6 +233,51 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         }
+    }
+
+    private fun setupWindow() {
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.BLACK
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        }
+    }
+
+    private fun restoreState(b: Bundle?) {
+        if (b == null) return
+        aspectIndex = b.getInt("aspectIndex", 0).coerceIn(0, aspects.size - 1)
+        flashIndex = b.getInt("flashIndex", 0).coerceIn(0, flashLabels.size - 1)
+        timerIndex = b.getInt("timerIndex", 0).coerceIn(0, timers.size - 1)
+        gridIndex = b.getInt("gridIndex", 0).coerceIn(0, grids.size - 1)
+        filterIndex = b.getInt("filterIndex", 0).coerceIn(0, filters.size - 1)
+        qualityIndex = b.getInt("qualityIndex", 2).coerceIn(0, qualitySteps.size - 1)
+        lensFacing = b.getInt("lensFacing", CameraCharacteristics.LENS_FACING_BACK)
+        videoMode = b.getBoolean("videoMode", false)
+        proEnabled = b.getBoolean("proEnabled", false)
+        watermarkEnabled = b.getBoolean("watermarkEnabled", true)
+        proCheck.isChecked = proEnabled
+        manualCheck.isChecked = b.getBoolean("manualMode", false)
+        watermarkCheck.isChecked = watermarkEnabled
+        proPanel.visibility = if (proEnabled) View.VISIBLE else View.GONE
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("aspectIndex", aspectIndex)
+        outState.putInt("flashIndex", flashIndex)
+        outState.putInt("timerIndex", timerIndex)
+        outState.putInt("gridIndex", gridIndex)
+        outState.putInt("filterIndex", filterIndex)
+        outState.putInt("qualityIndex", qualityIndex)
+        outState.putInt("lensFacing", lensFacing)
+        outState.putBoolean("videoMode", videoMode)
+        outState.putBoolean("proEnabled", proEnabled)
+        outState.putBoolean("watermarkEnabled", watermarkEnabled)
+        outState.putBoolean("manualMode", manualCheck.isChecked)
     }
 
     override fun onResume() {
@@ -336,8 +381,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             updatePreview()
         }
         aspectControl.setOnClickListener {
+            if (recording) {
+                showStatus("Sedang merekam video")
+                return@setOnClickListener
+            }
             aspectIndex = (aspectIndex + 1) % aspects.size
             updateAllLabels()
+            showStatus("Rasio ${effectiveAspectLabel()}", 1200L)
+            // Preview dibangun ulang agar rasionya persis sama dengan hasil foto (tidak ketarik).
+            closeCamera()
+            if (previewSurface?.isValid == true) openCamera()
         }
         timerControl.setOnClickListener {
             timerIndex = (timerIndex + 1) % timers.size
@@ -348,6 +401,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             updateAllLabels()
         }
         settingsButton.setOnClickListener { openSettings() }
+        settingsSheet.setOnClickListener { settingsSheet.visibility = View.GONE }
         settingsClose.setOnClickListener { settingsSheet.visibility = View.GONE }
         settingsDoneButton.setOnClickListener { settingsSheet.visibility = View.GONE }
 
@@ -606,16 +660,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         captureSize = captureSizeOptions[captureSizeIndex]
 
         val previewSizes = map.getOutputSizes(SurfaceView::class.java) ?: emptyArray()
-        val vw = if (previewView.width > 0) previewView.width else 1080
-        val vh = if (previewView.height > 0) previewView.height else 1920
-        val target = vw.toDouble() / vh.toDouble()
+        val target = if (aspects[aspectIndex] == "off") shortLongRatio(captureSize) else selectedAspectPortraitRatio()
         var pBest: Size? = null
         var pScore = Double.MAX_VALUE
         for (s in previewSizes) {
             if (s.width > 1920 || s.height > 1920) continue
             val longSide = maxOf(s.width, s.height).toDouble()
             val shortSide = minOf(s.width, s.height).toDouble()
-            val portraitRatio = shortSide / longSide
+            val portraitRatio = if (longSide > 0.0) shortSide / longSide else 1.0
             val score = abs(portraitRatio - target) * 1000.0 + abs(longSide - 1280)
             if (score < pScore) {
                 pScore = score
@@ -623,20 +675,76 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         previewSize = pBest ?: Size(1280, 720)
-        previewView.aspectRatio = minOf(previewSize.width, previewSize.height).toFloat() /
-            maxOf(previewSize.width, previewSize.height).toFloat()
+        previewView.aspectRatio = previewDisplayRatio(previewSize)
         videoSize = chooseVideoSize(ch, map)
         updateSettingsRows()
         appendLog("Capture ${captureSize.width}x${captureSize.height}, preview ${previewSize.width}x${previewSize.height}, video ${videoSize.width}x${videoSize.height}")
     }
 
+    // ---------------------------------------------------------------------
+    // Rasio dan orientasi
+    // ---------------------------------------------------------------------
+
+    private fun isLandscape(): Boolean {
+        val rot = windowManager.defaultDisplay.rotation
+        return rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
+    }
+
+    private fun shortLongRatio(size: Size): Float {
+        val shortSide = minOf(size.width, size.height).toFloat()
+        val longSide = maxOf(size.width, size.height).toFloat()
+        return if (longSide <= 0f) 1f else shortSide / longSide
+    }
+
+    /** Rasio pendek:panjang yang dicari untuk ukuran preview kamera (short/long, selalu <= 1). */
+    private fun selectedAspectPortraitRatio(): Float {
+        val base = aspects[aspectIndex]
+        if (base == "off") return shortLongRatio(captureSize)
+        val parts = base.split(":")
+        val w = parts.getOrNull(0)?.toFloatOrNull() ?: 3f
+        val h = parts.getOrNull(1)?.toFloatOrNull() ?: 4f
+        if (w <= 0f || h <= 0f) return shortLongRatio(captureSize)
+        return minOf(w, h) / maxOf(w, h)
+    }
+
+    /** Rasio lebar:tinggi preview di layar (0.75 di potret, 1.333 di lanskap untuk 3:4). */
+    private fun previewDisplayRatio(size: Size): Float {
+        val r = shortLongRatio(size)
+        return if (isLandscape()) (if (r > 0f) 1f / r else 1f) else r
+    }
+
+    /** String rasio yang dikirim ke inti Rust sesuai orientasi layar saat foto diambil. */
+    private fun effectiveAspect(): String {
+        val base = aspects[aspectIndex]
+        if (base == "off" || !isLandscape()) return base
+        return when (base) {
+            "3:4" -> "4:3"
+            "9:16" -> "16:9"
+            "4:3" -> "3:4"
+            "16:9" -> "9:16"
+            else -> base
+        }
+    }
+
+    private fun effectiveAspectLabel(): String {
+        val eff = effectiveAspect()
+        return if (eff == "off") "Penuh" else eff
+    }
+
     private fun chooseVideoSize(ch: CameraCharacteristics, map: android.hardware.camera2.params.StreamConfigurationMap): Size {
         val sizes = map.getOutputSizes(MediaRecorder::class.java) ?: emptyArray()
         val maxPixels = 1280L * 720L
-        val best = sizes
-            .filter { it.width.toLong() * it.height.toLong() <= maxPixels && minOf(it.width, it.height) >= 480 }
-            .maxByOrNull { it.width.toLong() * it.height.toLong() }
-        return best ?: sizes.minByOrNull { it.width.toLong() * it.height.toLong() } ?: Size(1280, 720)
+        val target = if (aspects[aspectIndex] == "off") 16f / 9f else selectedAspectPortraitRatio()
+        val candidates = sizes.filter {
+            it.width.toLong() * it.height.toLong() <= maxPixels && minOf(it.width, it.height) >= 480
+        }
+        val pool = if (candidates.isNotEmpty()) candidates else sizes.toList()
+        return pool.minByOrNull { s ->
+            val longSide = maxOf(s.width, s.height).toDouble()
+            val shortSide = minOf(s.width, s.height).toDouble()
+            val ratio = if (longSide > 0.0) shortSide / longSide else 1.0
+            abs(ratio - target) * 1000.0 + abs(longSide - 960.0)
+        } ?: Size(1280, 720)
     }
 
     private val stateCallback = object : CameraDevice.StateCallback() {
@@ -916,7 +1024,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         pendingRotation = jpegOrientation()
         pendingFilter = filters[filterIndex]
-        pendingAspect = aspects[aspectIndex]
+        pendingAspect = effectiveAspect()
         pendingWatermark = watermarkEnabled
         pendingQuality = qualitySteps[qualityIndex]
         shutterButton.isBusy = true
@@ -1247,18 +1355,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     // ---------------------------------------------------------------------
 
     private fun updateAllLabels() {
-        flashLabel.text = "Flash: ${flashLabels[flashIndex]}"
-        flashIcon.setColorFilter(if (flashIndex == 0) Color.WHITE else Color.parseColor("#FFC107"))
-        aspectLabel.text = "Rasio: ${aspectLabels[aspectIndex]}"
-        val parsed = aspects[aspectIndex]
-        viewfinder.aspectRatio = if (parsed == "off") 0f else {
-            val parts = parsed.split(":")
-            val w = parts.getOrNull(0)?.toFloatOrNull() ?: 3f
-            val h = parts.getOrNull(1)?.toFloatOrNull() ?: 4f
-            if (h > 0f) w / h else 3f / 4f
+        flashLabel.text = flashLabels[flashIndex].uppercase(Locale.US)
+        flashIcon.setColorFilter(if (flashIndex == 0) Color.WHITE else Color.parseColor("#FFD60A"))
+        aspectLabel.text = effectiveAspectLabel()
+        val viewRatio = if (aspects[aspectIndex] == "off") {
+            previewDisplayRatio(previewSize)
+        } else {
+            val r = selectedAspectPortraitRatio()
+            if (isLandscape() && r > 0f) 1f / r else r
         }
-        timerLabel.text = "Timer: ${timerLabels[timerIndex]}"
-        gridLabel.text = "Grid: ${gridLabels[gridIndex]}"
+        viewfinder.aspectRatio = viewRatio
+        timerLabel.text = timerLabels[timerIndex].uppercase(Locale.US)
+        timerLabel.setTextColor(if (timers[timerIndex] == 0) Color.parseColor("#FFEAEAEA") else Color.parseColor("#FFD60A"))
+        gridLabel.text = gridLabels[gridIndex].uppercase(Locale.US)
+        gridLabel.setTextColor(if (gridIndex == 0) Color.parseColor("#FFEAEAEA") else Color.parseColor("#FFD60A"))
         viewfinder.gridKind = grids[gridIndex]
         updateFilterChips()
         updateProLabels()

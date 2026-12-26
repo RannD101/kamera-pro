@@ -38,20 +38,20 @@ class ViewfinderView @JvmOverloads constructor(
     private var focusAlpha = 0f
 
     private val density = resources.displayMetrics.density
-    private val dimPaint = Paint().apply { color = 0xB3000000.toInt() }
+    private val dimPaint = Paint().apply { color = 0xB8000000.toInt() }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x99FFFFFF.toInt()
+        color = 0x66FFFFFF
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1f * density
     }
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
+        color = 0xCCFFFFFF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 3f * density
+        strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
     }
     private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFEB3B.toInt()
+        color = 0xFFFFD60A.toInt()
         style = Paint.Style.STROKE
         strokeWidth = 3f * density
     }
@@ -129,7 +129,7 @@ class ViewfinderView @JvmOverloads constructor(
         }
 
         // Bingkai sudut area foto.
-        val arm = 22f * density
+        val arm = 18f * density
         drawCorner(canvas, r.left, r.top, arm, arm)
         drawCorner(canvas, r.right, r.top, -arm, arm)
         drawCorner(canvas, r.left, r.bottom, arm, -arm)
