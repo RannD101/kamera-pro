@@ -6,8 +6,8 @@ plugins {
 }
 
 // Versi aplikasi Android, samakan dengan [workspace.package] version di Cargo.toml.
-val appVersion = "0.2.3"
-val appVersionCode = 5
+val appVersion = "0.2.4"
+val appVersionCode = 6
 
 // Keystore rilis bersifat lokal dan tidak ikut ke repo publik.
 // Buat file keystore.properties (sudah di .gitignore) berisi:

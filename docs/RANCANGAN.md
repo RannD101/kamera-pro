@@ -373,12 +373,18 @@ Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
      `SCALER_AVAILABLE_MAX_DIGITAL_ZOOM`, `SENSOR_INFO_ACTIVE_ARRAY_SIZE`,
      `LENS_INFO_AVAILABLE_FOCAL_LENGTHS`, `SENSOR_ORIENTATION`, dan `LENS_FACING`.
    - Resolusi foto dapat dipilih dari pengaturan (hingga 6 ukuran JPEG perangkat,
-     dibatasi 8 MP agar aman memori di HP kelas bawah). Ukuran preview dicari yang
-     rasionya paling dekat dengan rasio terpilih, maksimal 1920 px. Ukuran video
-     mengikuti rasio terpilih, dibatasi sampai 1280x720.
+     dibatasi 8 MP agar aman memori di HP kelas bawah, dan diutamakan yang aspeknya sama
+     dengan sensor penuh supaya mode Full benar-benar 4:3 penuh). Ukuran preview dicari yang
+     rasionya paling dekat dengan rasio terpilih, maksimal 1920 px, dengan bobot selisih rasio
+     yang jauh lebih besar daripada selisih ukuran. Ukuran buffer preview dikunci dengan
+     `SurfaceHolder.setFixedSize(previewSize.width, previewSize.height)`; tanpa ini SurfaceView
+     memakai ukuran view sebagai ukuran buffer, camera device membulatkan stream ke ukuran
+     terdekat, lalu SurfaceView meregangkan buffer ke seluruh area view sehingga preview tampak
+     gepeng walaupun hasil foto normal. Ukuran video mengikuti rasio terpilih, dibatasi sampai
+     1280x720.
    - `ViewfinderView` menggambar mask gelap di luar rasio foto yang dipilih, garis
      grid (sepertiga, golden ratio, kotak), bingkai sudut, dan animasi cincin fokus.
-     Rasio yang tersedia hanya 3:4, 9:16, dan Full. UI selalu terkunci potret; saat HP dimiringkan, hanya hasil foto/video yang berubah menjadi lanskap (3:4 jadi 4:3, 9:16 jadi 16:9, Full mengikuti sensor penuh) memakai OrientationEventListener. Preview dan kamera dibangun ulang mengikuti rasio terpilih (tidak teregang), area di luar rasio digelapkan, dan hasil dipotong persis seperti area yang tampak. Susunan layar memakai kolom vertikal (bar atas, `previewContainer` dengan bobot sisa tinggi, panel bawah) sehingga preview tidak pernah tertutup tombol dan seluruh gambar terlihat utuh; `PreviewView` dan `ViewfinderView` berada di dalam `previewContainer` yang sama sehingga bingkai rasio tepat mengikuti gambar. Konten memakai padding WindowInsets systemBars + displayCutout agar tidak tertimpa status bar dan tombol rana tidak terpotong navigation bar (wajib untuk targetSdk 35 / Android 15).
+     Rasio yang tersedia hanya 3:4, 9:16, dan Full. UI selalu terkunci potret; saat HP dimiringkan, hanya hasil foto/video yang berubah menjadi lanskap (3:4 jadi 4:3, 9:16 jadi 16:9, Full mengikuti sensor penuh) memakai OrientationEventListener. Preview dan kamera dibangun ulang mengikuti rasio terpilih (tidak teregang), area di luar rasio digelapkan, dan hasil dipotong persis seperti area yang tampak. Ukuran buffer preview selalu dikunci ke ukuran stream kamera lewat `setFixedSize` sehingga SurfaceView tidak meregangkan gambar; log diagnostik menampilkan ukuran capture, preview, dan aktivasi buffer. Susunan layar memakai kolom vertikal (bar atas, `previewContainer` dengan bobot sisa tinggi, panel bawah) sehingga preview tidak pernah tertutup tombol dan seluruh gambar terlihat utuh; `PreviewView` dan `ViewfinderView` berada di dalam `previewContainer` yang sama sehingga bingkai rasio tepat mengikuti gambar. Konten memakai padding WindowInsets systemBars + displayCutout agar tidak tertimpa status bar dan tombol rana tidak terpotong navigation bar (wajib untuk targetSdk 35 / Android 15).
    - Kontrol yang tidak didukung hardware disembunyikan:
      - Flash hanya tampil bila `FLASH_INFO_AVAILABLE` true (Off, Auto, Torch).
      - EV hanya tampil bila `CONTROL_AE_COMPENSATION_RANGE` punya rentang.

@@ -37,7 +37,6 @@ import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
@@ -546,7 +545,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         openCamera()
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        // Ukuran buffer SurfaceView sudah dikunci lewat setFixedSize di chooseSizes.
+        appendLog("Buffer preview aktif: ${width}x${height}")
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         if (recording) stopRecording()
@@ -680,31 +682,66 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         updateProLabels()
     }
 
+    /** Rasio aspek sensor penuh (biasanya 4:3). Dipakai untuk mode Full. */
+    private fun sensorAspectRatio(ch: CameraCharacteristics): Float {
+        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        if (active != null && active.width() > 0 && active.height() > 0) {
+            return shortLongRatio(Size(active.width(), active.height()))
+        }
+        val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG) ?: emptyArray()
+        val largest = jpegSizes.maxByOrNull { it.width.toLong() * it.height.toLong() }
+        return if (largest != null) shortLongRatio(largest) else 3f / 4f
+    }
+
+    /**
+     * Mengunci ukuran buffer preview ke ukuran stream kamera.
+     *
+     * Tanpa setFixedSize, SurfaceView memakai ukuran view sebagai ukuran buffer dan camera device
+     * membulatkan stream ke ukuran terdekat, lalu SurfaceView meregangkan buffer itu ke seluruh
+     * area view. Itulah yang membuat preview tampak gepeng saat rasio buffer berbeda dengan view.
+     */
+    private fun applyPreviewBufferSize() {
+        try {
+            previewView.holder.setFixedSize(previewSize.width, previewSize.height)
+        } catch (e: Exception) {
+            appendLog("Gagal mengunci ukuran buffer preview: ${e.message}")
+        }
+    }
+
     private fun chooseSizes(ch: CameraCharacteristics) {
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
         val jpegSizes = map.getOutputSizes(ImageFormat.JPEG) ?: emptyArray()
+        val sensorRatio = sensorAspectRatio(ch)
 
         // Batasi 8 MP supaya aman di perangkat kelas bawah (pemrosesan RGBA di Rust).
         val maxPixels = 8_000_000L
-        val options = jpegSizes
+        val safeJpeg = jpegSizes
             .filter { it.width.toLong() * it.height.toLong() in 300_000L..maxPixels }
-            .sortedByDescending { it.width.toLong() * it.height.toLong() }
             .distinctBy { it.width.toString() + "x" + it.height }
-            .take(6)
-        captureSizeOptions = if (options.isNotEmpty()) options else listOf(Size(1280, 720))
+            .sortedByDescending { it.width.toLong() * it.height.toLong() }
+        // Pilih resolusi foto yang mengikuti aspek sensor penuh, supaya mode Full benar-benar
+        // memperlihatkan seluruh bidang sensor, bukan potongan 16:9 dari ukuran terbesar <= 8 MP.
+        val nativeAspect = safeJpeg.filter { abs(shortLongRatio(it) - sensorRatio) <= 0.01f }
+        val options = (if (nativeAspect.isNotEmpty()) nativeAspect else safeJpeg).take(6)
+        captureSizeOptions = if (options.isNotEmpty()) options else listOf(Size(1280, 960))
         if (captureSizeIndex >= captureSizeOptions.size) captureSizeIndex = 0
         captureSize = captureSizeOptions[captureSizeIndex]
 
-        val previewSizes = map.getOutputSizes(SurfaceView::class.java) ?: emptyArray()
-        val target = if (aspects[aspectIndex] == "off") shortLongRatio(captureSize) else selectedAspectPortraitRatio()
+        val previewSizes = map.getOutputSizes(SurfaceHolder::class.java) ?: emptyArray()
+        val target = selectedAspectPortraitRatio()
         var pBest: Size? = null
         var pScore = Double.MAX_VALUE
         for (s in previewSizes) {
             if (s.width > 1920 || s.height > 1920) continue
             val longSide = maxOf(s.width, s.height).toDouble()
             val shortSide = minOf(s.width, s.height).toDouble()
-            val portraitRatio = if (longSide > 0.0) shortSide / longSide else 1.0
-            val score = abs(portraitRatio - target) * 1000.0 + abs(longSide - 1280)
+            if (longSide <= 0.0) continue
+            val portraitRatio = shortSide / longSide
+            // Selisih rasio diberi bobot jauh lebih besar daripada ukuran, supaya preview selalu
+            // memakai rasio yang benar walaupun ukuran target tidak tersedia persis.
+            val ratioError = abs(portraitRatio - target.toDouble()) / target.coerceAtLeast(0.01f).toDouble()
+            val score = ratioError * 100_000.0 + abs(longSide - 1440.0)
             if (score < pScore) {
                 pScore = score
                 pBest = s
@@ -712,9 +749,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         previewSize = pBest ?: Size(1280, 720)
         previewView.aspectRatio = previewDisplayRatio(previewSize)
+        applyPreviewBufferSize()
         videoSize = chooseVideoSize(ch, map)
         updateSettingsRows()
-        appendLog("Capture ${captureSize.width}x${captureSize.height}, preview ${previewSize.width}x${previewSize.height}, video ${videoSize.width}x${videoSize.height}")
+        appendLog(
+            "Capture ${captureSize.width}x${captureSize.height}, preview ${previewSize.width}x${previewSize.height} " +
+                "(buffer dikunci), video ${videoSize.width}x${videoSize.height}",
+        )
     }
 
     // ---------------------------------------------------------------------
@@ -1393,10 +1434,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         flashLabel.text = flashLabels[flashIndex].uppercase(Locale.US)
         flashIcon.setColorFilter(if (flashIndex == 0) Color.WHITE else Color.parseColor("#FFD60A"))
         aspectLabel.text = effectiveAspectLabel()
-        val viewRatio = if (aspects[aspectIndex] == "off") {
-            previewDisplayRatio(previewSize)
-        } else {
+        val viewRatio = if (characteristics == null) {
             selectedAspectPortraitRatio()
+        } else {
+            previewDisplayRatio(previewSize)
         }
         viewfinder.aspectRatio = viewRatio
         timerLabel.text = timerLabels[timerIndex].uppercase(Locale.US)
