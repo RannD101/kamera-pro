@@ -21,11 +21,12 @@ Dokumen rancangan lengkap: [`docs/RANCANGAN.md`](docs/RANCANGAN.md).
 - **UI kamera lengkap** dengan tema gelap: preview penuh, bingkai sudut area foto,
   dan mask gelap di luar rasio yang dipilih sehingga terlihat persis bagian yang
   akan tersimpan.
-- **Rasio ukuran (aspect ratio)**: hanya `3:4`, `9:16`, dan `Penuh` (memakai
-  rasio sensor). Saat HP dimiringkan ke lanskap, label dan hasil otomatis menjadi
-  `4:3` atau `16:9`. Preview dibangun ulang mengikuti rasio terpilih sehingga
+- **Rasio ukuran (aspect ratio)**: hanya `3:4`, `9:16`, dan `Full` (memakai
+  rasio sensor). UI selalu terkunci potret; saat HP dimiringkan, hanya hasil foto
+  yang berubah menjadi lanskap (`3:4` jadi `4:3`, `9:16` jadi `16:9`, `Full`
+  mengikuti sensor penuh). Preview dibangun ulang mengikuti rasio terpilih sehingga
   gambar tidak teregang, area di luar rasio digelapkan, dan hasil akhir diputar
-  sesuai orientasi sensor lalu dipotong tepat pada rasio yang tampil di layar
+  sesuai orientasi fisik HP lalu dipotong tepat pada rasio yang tampil di layar
   (`render::rotate` + `render::crop_aspect`).
 - **Mode Foto dan Video**:
   - Foto: `ImageReader` JPEG, lalu diproses inti Rust (rotasi, potong rasio,
@@ -128,7 +129,7 @@ export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
 
 # 2. Build inti Rust untuk Android + APK
 platforms/android/build-apk.sh
-# hasil: platforms/android/dist/kamera-pro-0.2.1.apk
+# hasil: platforms/android/dist/kamera-pro-0.2.2.apk
 ```
 
 Skrip build melakukan:

@@ -33,12 +33,13 @@ import android.provider.MediaStore
 import android.util.Size
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.view.WindowManager
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageView
@@ -182,6 +183,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var outputDir: File? = null
     private var countdownRunning = false
     @Volatile private var pendingRotation = 0
+    @Volatile private var deviceOrientation = 0
+
+    /** Mengikuti arah fisik HP walaupun layar UI dikunci potret. Dipakai hanya untuk hasil foto/video. */
+    private val orientationListener = object : OrientationEventListener(this) {
+        override fun onOrientationChanged(orientation: Int) {
+            if (orientation == ORIENTATION_UNKNOWN) return
+            deviceOrientation = ((orientation + 45) / 90 * 90) % 360
+        }
+    }
     @Volatile private var pendingFilter = "none"
     @Volatile private var pendingAspect = "3:4"
     @Volatile private var pendingWatermark = true
@@ -237,14 +247,37 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun setupWindow() {
         window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.BLACK
+        window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
+        // Android 15 memaksa edge-to-edge untuk targetSdk 35, jadi konten diberi jarak insets
+        // sendiri agar bar atas tidak tertimpa status bar dan tombol rana tidak terpotong nav bar.
+        val root = findViewById<View>(R.id.root)
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int
+            val bottom: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                )
+                top = bars.top
+                bottom = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                top = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottom = insets.systemWindowInsetBottom
+            }
+            v.setPadding(0, top, 0, bottom)
+            insets
+        }
+        root.requestApplyInsets()
     }
 
     private fun restoreState(b: Bundle?) {
@@ -283,9 +316,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         refreshThumbnail()
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
     }
 
     override fun onPause() {
+        orientationListener.disable()
         if (recording) stopRecording()
         super.onPause()
     }
@@ -686,8 +721,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     // ---------------------------------------------------------------------
 
     private fun isLandscape(): Boolean {
-        val rot = windowManager.defaultDisplay.rotation
-        return rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
+        return deviceOrientation == 90 || deviceOrientation == 270
     }
 
     private fun shortLongRatio(size: Size): Float {
@@ -707,10 +741,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         return minOf(w, h) / maxOf(w, h)
     }
 
-    /** Rasio lebar:tinggi preview di layar (0.75 di potret, 1.333 di lanskap untuk 3:4). */
+    /** Rasio lebar:tinggi preview di layar. UI selalu potret, jadi selalu short/long. */
     private fun previewDisplayRatio(size: Size): Float {
-        val r = shortLongRatio(size)
-        return if (isLandscape()) (if (r > 0f) 1f / r else 1f) else r
+        return shortLongRatio(size)
     }
 
     /** String rasio yang dikirim ke inti Rust sesuai orientasi layar saat foto diambil. */
@@ -726,9 +759,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Label pilihan rasio di UI selalu mengikuti pilihan pengguna, UI tidak ikut miring. */
     private fun effectiveAspectLabel(): String {
-        val eff = effectiveAspect()
-        return if (eff == "off") "Penuh" else eff
+        return when (aspects[aspectIndex]) {
+            "off" -> "Full"
+            "3:4" -> "3:4"
+            "9:16" -> "9:16"
+            else -> "Full"
+        }
     }
 
     private fun chooseVideoSize(ch: CameraCharacteristics, map: android.hardware.camera2.params.StreamConfigurationMap): Size {
@@ -906,12 +944,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun jpegOrientation(): Int {
         val ch = characteristics ?: return 0
         val sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-        val degrees = when (windowManager.defaultDisplay.rotation) {
-            Surface.ROTATION_90 -> 90
-            Surface.ROTATION_180 -> 180
-            Surface.ROTATION_270 -> 270
-            else -> 0
-        }
+        // deviceOrientation mengikuti arah fisik HP (0 potret, 90/270 lanskap, 180 terbalik).
+        val degrees = deviceOrientation
         return if (ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT) {
             (sensor - degrees + 360) % 360
         } else {
@@ -1361,8 +1395,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val viewRatio = if (aspects[aspectIndex] == "off") {
             previewDisplayRatio(previewSize)
         } else {
-            val r = selectedAspectPortraitRatio()
-            if (isLandscape() && r > 0f) 1f / r else r
+            selectedAspectPortraitRatio()
         }
         viewfinder.aspectRatio = viewRatio
         timerLabel.text = timerLabels[timerIndex].uppercase(Locale.US)

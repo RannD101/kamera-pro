@@ -378,12 +378,7 @@ Aplikasi Android terdiri dari dua bagian yang dipisah jelas:
      mengikuti rasio terpilih, dibatasi sampai 1280x720.
    - `ViewfinderView` menggambar mask gelap di luar rasio foto yang dipilih, garis
      grid (sepertiga, golden ratio, kotak), bingkai sudut, dan animasi cincin fokus.
-     Rasio yang tersedia hanya 3:4, 9:16, dan Penuh. Saat perangkat lanskap, label
-     dan hasil otomatis menjadi 4:3 atau 16:9. Preview dan kamera dibangun ulang
-     mengikuti rasio terpilih (tidak teregang), area di luar rasio digelapkan, dan
-     hasil dipotong persis seperti area yang tampak. Pilihan rasio, flash, timer,
-     grid, filter, kualitas, mode, panel PRO, dan watermark disimpan saat aktivitas
-     dibuat ulang (misalnya saat HP diputar).
+     Rasio yang tersedia hanya 3:4, 9:16, dan Full. UI selalu terkunci potret; saat HP dimiringkan, hanya hasil foto/video yang berubah menjadi lanskap (3:4 jadi 4:3, 9:16 jadi 16:9, Full mengikuti sensor penuh) memakai OrientationEventListener. Preview dan kamera dibangun ulang mengikuti rasio terpilih (tidak teregang), area di luar rasio digelapkan, dan hasil dipotong persis seperti area yang tampak. Konten memakai padding WindowInsets systemBars + displayCutout agar tidak tertimpa status bar dan tombol rana tidak terpotong navigation bar (wajib untuk targetSdk 35 / Android 15).
    - Kontrol yang tidak didukung hardware disembunyikan:
      - Flash hanya tampil bila `FLASH_INFO_AVAILABLE` true (Off, Auto, Torch).
      - EV hanya tampil bila `CONTROL_AE_COMPENSATION_RANGE` punya rentang.

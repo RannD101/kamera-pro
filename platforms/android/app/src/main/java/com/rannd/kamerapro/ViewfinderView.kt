@@ -50,6 +50,7 @@ class ViewfinderView @JvmOverloads constructor(
         strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
     }
+
     private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFD60A.toInt()
         style = Paint.Style.STROKE
@@ -128,12 +129,13 @@ class ViewfinderView @JvmOverloads constructor(
             }
         }
 
-        // Bingkai sudut area foto.
+        // Bingkai sudut area foto, masuk sedikit dari tepi agar tidak terpotong layar.
         val arm = 18f * density
-        drawCorner(canvas, r.left, r.top, arm, arm)
-        drawCorner(canvas, r.right, r.top, -arm, arm)
-        drawCorner(canvas, r.left, r.bottom, arm, -arm)
-        drawCorner(canvas, r.right, r.bottom, -arm, -arm)
+        val pad = 10f * density
+        drawCorner(canvas, r.left + pad, r.top + pad, arm, arm)
+        drawCorner(canvas, r.right - pad, r.top + pad, -arm, arm)
+        drawCorner(canvas, r.left + pad, r.bottom - pad, arm, -arm)
+        drawCorner(canvas, r.right - pad, r.bottom - pad, -arm, -arm)
 
         // Cincin fokus.
         if (focusAlpha > 0.01f) {
