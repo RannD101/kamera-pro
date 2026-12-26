@@ -129,9 +129,10 @@ class ViewfinderView @JvmOverloads constructor(
             }
         }
 
-        // Bingkai sudut area foto, masuk sedikit dari tepi agar tidak terpotong layar.
-        val arm = 18f * density
-        val pad = 10f * density
+        // Bingkai sudut menempel di tepi area foto, jadi garis putih sudut dan batas mask
+        // adalah garis yang sama persis. Tidak ada lagi dua garis berbeda yang membingungkan.
+        val arm = 20f * density
+        val pad = 1f * density
         drawCorner(canvas, r.left + pad, r.top + pad, arm, arm)
         drawCorner(canvas, r.right - pad, r.top + pad, -arm, arm)
         drawCorner(canvas, r.left + pad, r.bottom - pad, arm, -arm)

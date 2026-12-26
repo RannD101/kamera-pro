@@ -12,7 +12,7 @@ object NativeBridge {
         System.loadLibrary("kamera_android")
     }
 
-    /** Versi aplikasi, misalnya "Kamera Pro v0.2.4". */
+    /** Versi aplikasi, misalnya "Kamera Pro v0.2.5". */
     external fun nativeVersion(): String
 
     /** Info aplikasi + status kredit pembuat terenkripsi. */

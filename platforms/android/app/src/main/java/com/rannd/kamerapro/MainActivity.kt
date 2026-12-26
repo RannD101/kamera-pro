@@ -421,10 +421,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 return@setOnClickListener
             }
             aspectIndex = (aspectIndex + 1) % aspects.size
-            updateAllLabels()
             showStatus("Rasio ${effectiveAspectLabel()}", 1200L)
             // Preview dibangun ulang agar rasionya persis sama dengan hasil foto (tidak ketarik).
             closeCamera()
+            updateAllLabels()
             if (previewSurface?.isValid == true) openCamera()
         }
         timerControl.setOnClickListener {
@@ -749,6 +749,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         previewSize = pBest ?: Size(1280, 720)
         previewView.aspectRatio = previewDisplayRatio(previewSize)
+        // Overlay (mask gelap, grid, bingkai sudut) wajib ikut rasio preview yang baru.
+        // Kalau tidak, overlay masih memakai rasio sebelumnya sehingga garis bingkai terlihat
+        // meleset dari tepi gambar preview.
+        viewfinder.aspectRatio = previewDisplayRatio(previewSize)
         applyPreviewBufferSize()
         videoSize = chooseVideoSize(ch, map)
         updateSettingsRows()
@@ -1434,7 +1438,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         flashLabel.text = flashLabels[flashIndex].uppercase(Locale.US)
         flashIcon.setColorFilter(if (flashIndex == 0) Color.WHITE else Color.parseColor("#FFD60A"))
         aspectLabel.text = effectiveAspectLabel()
-        val viewRatio = if (characteristics == null) {
+        val viewRatio = if (characteristics == null || cameraDevice == null) {
             selectedAspectPortraitRatio()
         } else {
             previewDisplayRatio(previewSize)

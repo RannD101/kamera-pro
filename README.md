@@ -31,7 +31,10 @@ Dokumen rancangan lengkap: [`docs/RANCANGAN.md`](docs/RANCANGAN.md).
   (`SurfaceHolder.setFixedSize`), ukuran preview selalu sama dengan rasio foto,
   area preview tidak tertutup kontrol, area di luar rasio digelapkan, dan hasil akhir
   diputar sesuai orientasi fisik HP lalu dipotong tepat pada rasio yang tampil di
-  layar (`render::rotate` + `render::crop_aspect`).
+  layar (`render::rotate` + `render::crop_aspect`). Overlay (mask gelap, grid, dan
+  bingkai sudut) selalu mengikuti rasio preview yang baru setelah kamera dibuka ulang,
+  dan garis sudut menempel tepat di tepi area foto sehingga hanya ada satu garis batas
+  yang benar.
 - **Mode Foto dan Video**:
   - Foto: `ImageReader` JPEG, lalu diproses inti Rust (rotasi, potong rasio,
     filter, watermark opsional, encode ulang JPEG + metadata kredit wajib).
@@ -133,7 +136,7 @@ export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
 
 # 2. Build inti Rust untuk Android + APK
 platforms/android/build-apk.sh
-# hasil: platforms/android/dist/kamera-pro-0.2.4.apk
+# hasil: platforms/android/dist/kamera-pro-0.2.5.apk
 ```
 
 Skrip build melakukan:
