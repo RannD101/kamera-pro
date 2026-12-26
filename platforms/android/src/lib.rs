@@ -713,12 +713,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!((sq.width, sq.height), (64, 64));
-        // Rotasi 180 tidak menukar ukuran.
+        // Rotasi 180 tidak menukar ukuran, dan rasio lanskap 16:9 memotong tinggi.
         let flip = process_capture(
             &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "off", 180,
         )
         .unwrap();
         assert_eq!((flip.width, flip.height), (96, 64));
+        let wide = process_capture(
+            &jpeg, &dir, "jpeg", 90, "none", "off", false, false, "16:9", 180,
+        )
+        .unwrap();
+        assert_eq!((wide.width, wide.height), (96, 54));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
