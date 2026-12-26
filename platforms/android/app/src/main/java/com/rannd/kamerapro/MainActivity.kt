@@ -186,12 +186,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var deviceOrientation = 0
 
     /** Mengikuti arah fisik HP walaupun layar UI dikunci potret. Dipakai hanya untuk hasil foto/video. */
-    private val orientationListener = object : OrientationEventListener(this) {
-        override fun onOrientationChanged(orientation: Int) {
-            if (orientation == ORIENTATION_UNKNOWN) return
-            deviceOrientation = ((orientation + 45) / 90 * 90) % 360
-        }
-    }
+    private lateinit var orientationListener: OrientationEventListener
     @Volatile private var pendingFilter = "none"
     @Volatile private var pendingAspect = "3:4"
     @Volatile private var pendingWatermark = true
@@ -231,6 +226,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
         appendLog(NativeBridge.nativeVersion())
         appendLog("Kredit: " + (NativeBridge.nativeCredit().lines().firstOrNull() ?: ""))
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                deviceOrientation = ((orientation + 45) / 90 * 90) % 360
+            }
+        }
         updateAllLabels()
         updateModeUi()
         refreshThumbnail()
