@@ -5,19 +5,11 @@
     android:layout_height="match_parent"
     android:background="#FF000000"
     android:keepScreenOn="true">
-
-    <!-- Preview kamera: rasio preview selalu mengikuti rasio foto yang dipilih -->
-    <com.rannd.kamerapro.PreviewView
-        android:id="@+id/preview"
+    <LinearLayout
+        android:id="@+id/cameraColumn"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="center" />
-
-    <!-- Mask rasio, grid, bingkai sudut, dan animasi fokus -->
-    <com.rannd.kamerapro.ViewfinderView
-        android:id="@+id/viewfinder"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:orientation="vertical">
 
     <!-- Bar atas mengambang: flash, rasio, timer, grid, pengaturan -->
     <LinearLayout
@@ -27,7 +19,8 @@
         android:orientation="vertical"
         android:paddingStart="12dp"
         android:paddingTop="10dp"
-        android:paddingEnd="12dp">
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
         <LinearLayout
             android:id="@+id/topBar"
@@ -184,57 +177,27 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Pesan sementara -->
-    <TextView
-        android:id="@+id/statusChip"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="104dp"
-        android:background="@drawable/bg_chip_dark"
-        android:paddingStart="14dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="6dp"
-        android:text=""
-        android:textColor="#FFFFFFFF"
-        android:textSize="12sp"
-        android:visibility="gone" />
+    <!-- Area preview: berada di antara bar atas dan bar bawah supaya tidak ada bagian gambar yang tertutup kontrol -->
+    <FrameLayout
+        android:id="@+id/previewContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#FF000000">
 
-    <!-- Indikator rekaman video -->
-    <TextView
-        android:id="@+id/recordingIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="14dp"
-        android:layout_marginTop="104dp"
-        android:background="@drawable/bg_rec"
-        android:paddingStart="10dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="4dp"
-        android:text="● REC 00:00"
-        android:textColor="#FFFF5252"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        <!-- Preview kamera: rasio preview selalu mengikuti rasio foto yang dipilih -->
+        <com.rannd.kamerapro.PreviewView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
 
-    <!-- Hitung mundur timer -->
-    <TextView
-        android:id="@+id/countdownText"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:shadowColor="#FF000000"
-        android:shadowDx="2"
-        android:shadowDy="2"
-        android:shadowRadius="8"
-        android:text="3"
-        android:textColor="#FFFFFFFF"
-        android:textSize="96sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        <!-- Mask rasio, grid, bingkai sudut, dan animasi fokus -->
+        <com.rannd.kamerapro.ViewfinderView
+            android:id="@+id/viewfinder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
 
     <!-- Bar bawah: filter, panel PRO, mode, dan kontrol utama -->
     <LinearLayout
@@ -498,7 +461,59 @@
                 android:src="@drawable/ic_switch_camera" />
         </LinearLayout>
     </LinearLayout>
+    </LinearLayout>
 
+    <!-- Pesan sementara -->
+    <TextView
+        android:id="@+id/statusChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="104dp"
+        android:background="@drawable/bg_chip_dark"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:text=""
+        android:textColor="#FFFFFFFF"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- Indikator rekaman video -->
+    <TextView
+        android:id="@+id/recordingIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="104dp"
+        android:background="@drawable/bg_rec"
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="4dp"
+        android:text="● REC 00:00"
+        android:textColor="#FFFF5252"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Hitung mundur timer -->
+    <TextView
+        android:id="@+id/countdownText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:shadowColor="#FF000000"
+        android:shadowDx="2"
+        android:shadowDy="2"
+        android:shadowRadius="8"
+        android:text="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="96sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
     <!-- Lembar pengaturan (bottom sheet dengan scrim) -->
     <FrameLayout
         android:id="@+id/settingsSheet"
